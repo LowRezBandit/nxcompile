@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug or unexpected behavior in NXNative Builder
+description: Report a bug or unexpected behavior in nxCompile
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -12,7 +12,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: NXNative Builder Version
+      label: nxCompile Version
       description: e.g. v1.0.0 or commit hash
       placeholder: v1.0.0
     validations:

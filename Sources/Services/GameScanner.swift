@@ -691,7 +691,7 @@ enum GameScanner {
         }
 
         let targetDir = outputDirectory ?? FileManager.default.temporaryDirectory
-            .appendingPathComponent("nxnative-builder-icons", isDirectory: true)
+            .appendingPathComponent("nxcompile-icons", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
             let stem = sourceURL.deletingPathExtension().lastPathComponent

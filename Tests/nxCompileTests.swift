@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-@testable import NXNativeBuilder
+@testable import nxCompile
 
 @Suite("PackageHeaderReader")
 struct PackageHeaderReaderTests {
@@ -311,6 +311,43 @@ struct BuildManagerQueueTests {
         #expect(manager.selectedGameID == "g1")
         #expect(manager.inspectedLogGameID == "g2")
         #expect(manager.followActiveBuild == false)
+    }
+
+    @Test("selectAll and buildSelected respect matching ID filter")
+    @MainActor
+    func filteredSelectionAndBuild() {
+        let manager = makeTestManager()
+        manager.games[0].isSelected = true
+
+        manager.selectAll(true, matching: Set(["g2", "g3"]))
+        #expect(manager.games.map(\.isSelected) == [true, true, true])
+
+        manager.selectAll(false, matching: Set(["g2"]))
+        #expect(manager.games.map(\.isSelected) == [true, false, true])
+
+        manager.buildSelected(matching: Set(["g2", "g3"]), startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == ["g3"])
+        #expect(manager.games[0].isSelected == true)
+        #expect(manager.games[2].isSelected == false)
+        #expect(manager.activeQueueGameIDs == Set(["g3"]))
+    }
+
+    @Test("clearSucceededQueueItems removes only succeeded items and cancelQueueItem dismisses finished items")
+    @MainActor
+    func clearSucceededAndDismissFinished() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2", "g3"], clearCheckboxes: false, startIfIdle: false)
+        manager.queueItems[0].status = .succeeded
+        manager.queueItems[1].status = .failed(1)
+        manager.queueItems[2].status = .cancelled
+
+        #expect(manager.hasSucceededQueueItems == true)
+        manager.clearSucceededQueueItems()
+        #expect(manager.hasSucceededQueueItems == false)
+        #expect(manager.queueItems.map(\.id) == ["g2", "g3"])
+
+        manager.cancelQueueItem(id: "g2")
+        #expect(manager.queueItems.map(\.id) == ["g3"])
     }
 }
 
@@ -723,7 +760,9 @@ struct LogFormatterTests {
     @Test("attributedString highlights semantic banners, warnings, and errors")
     func semanticHighlighting() throws {
         let raw = """
+        === [#2] Building Demo ===
         === Finished Demo (exit 0) in 4s ===
+        Deployed Demo.app → 📁 /Applications/Demo.app
         [2/5] Compiling module
         main.cpp:10: warning: unused variable
         main.cpp:12: error: undeclared identifier
@@ -731,11 +770,15 @@ struct LogFormatterTests {
         let result = LogFormatter.attributedString(for: raw, fontSize: 11.5)
         let nsString = result.attributed.string as NSString
 
+        let buildingLoc = nsString.range(of: "=== [#2] Building").location
         let bannerLoc = nsString.range(of: "=== Finished").location
+        let deployedLoc = nsString.range(of: "Deployed Demo.app").location
         let warningLoc = nsString.range(of: "warning:").location
         let errorLoc = nsString.range(of: "error:").location
 
+        #expect((result.attributed.attribute(.foregroundColor, at: buildingLoc, effectiveRange: nil) as? NSColor) == NSColor.controlAccentColor)
         #expect((result.attributed.attribute(.foregroundColor, at: bannerLoc, effectiveRange: nil) as? NSColor) == NSColor.systemGreen)
+        #expect((result.attributed.attribute(.foregroundColor, at: deployedLoc, effectiveRange: nil) as? NSColor) == NSColor.systemGreen)
         #expect((result.attributed.attribute(.foregroundColor, at: warningLoc, effectiveRange: nil) as? NSColor) == NSColor.systemOrange)
         #expect((result.attributed.attribute(.foregroundColor, at: errorLoc, effectiveRange: nil) as? NSColor) == NSColor.systemRed)
     }
@@ -763,5 +806,60 @@ struct LogFormatterTests {
         let raw = "\u{1B}[2K\u{1B}[32mOK\u{1B}[0m\u{1B}]0;Title\u{07}"
         let cleaned = manager.stripNonSGRANSI(raw)
         #expect(cleaned == "\u{1B}[32mOK\u{1B}[0m")
+    }
+}
+
+@Suite("Legacy Migration")
+struct LegacyMigrationTests {
+    @Test("Migrates UserDefaults keys and Application Support directory once without overwriting existing values")
+    @MainActor
+    func migratesLegacyDefaultsAndAppSupport() throws {
+        let legacySuiteName = "test.legacy.\(UUID().uuidString)"
+        let newSuiteName = "test.new.\(UUID().uuidString)"
+        let legacyDefaults = try #require(UserDefaults(suiteName: legacySuiteName))
+        let newDefaults = try #require(UserDefaults(suiteName: newSuiteName))
+        defer {
+            legacyDefaults.removePersistentDomain(forName: legacySuiteName)
+            newDefaults.removePersistentDomain(forName: newSuiteName)
+        }
+
+        legacyDefaults.set("custom", forKey: "outputMode")
+        legacyDefaults.set("/Volumes/Games", forKey: "gamesRootPath")
+        legacyDefaults.set("/Volumes/Sources", forKey: "sourcesPath")
+        newDefaults.set("/Volumes/NewSources", forKey: "sourcesPath")
+
+        let tempSupport = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxcompile-migration-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempSupport) }
+
+        let legacySupportDir = tempSupport.appendingPathComponent("NXNativeBuilder", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacySupportDir, withIntermediateDirectories: true)
+        let cacheFile = legacySupportDir.appendingPathComponent("package_metadata.json")
+        try Data("{\"test\":1}".utf8).write(to: cacheFile)
+
+        BuildManager.migrateLegacyDataIfNeeded(
+            defaults: newDefaults,
+            legacyDefaultsProvider: { legacyDefaults },
+            appSupportURL: tempSupport
+        )
+
+        #expect(newDefaults.string(forKey: "outputMode") == "custom")
+        #expect(newDefaults.string(forKey: "gamesRootPath") == "/Volumes/Games")
+        #expect(newDefaults.string(forKey: "sourcesPath") == "/Volumes/NewSources")
+        #expect(newDefaults.bool(forKey: "didMigrateFromNXNativeBuilder") == true)
+
+        let migratedCache = tempSupport
+            .appendingPathComponent("nxCompile", isDirectory: true)
+            .appendingPathComponent("package_metadata.json")
+        #expect(FileManager.default.fileExists(atPath: migratedCache.path))
+
+        // Second run should not overwrite or re-migrate UserDefaults
+        legacyDefaults.set("applications", forKey: "outputMode")
+        BuildManager.migrateLegacyDataIfNeeded(
+            defaults: newDefaults,
+            legacyDefaultsProvider: { legacyDefaults },
+            appSupportURL: tempSupport
+        )
+        #expect(newDefaults.string(forKey: "outputMode") == "custom")
     }
 }

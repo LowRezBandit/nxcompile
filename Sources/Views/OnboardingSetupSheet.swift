@@ -18,7 +18,7 @@ struct OnboardingSetupSheet: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Welcome to NXNative Builder")
+                    Text("Welcome to nxCompile")
                         .font(.title3.weight(.semibold))
                     Text("Configure your local paths before scanning and building games.")
                         .font(.callout)

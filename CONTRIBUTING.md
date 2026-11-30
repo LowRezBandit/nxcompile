@@ -1,12 +1,12 @@
 ## Reporting Issues
 
 - Use the **Bug Report** or **Feature Request** templates in the **Issues** tab on GitHub.
-- Include your macOS version, NXNative Builder version, and a sanitized Build Log snippet (remove any personal file paths, and never attach `prod.keys` or game files).
+- Include your macOS version, nxCompile version, and a sanitized Build Log snippet (remove any personal file paths, and never attach `prod.keys` or game files).
 
 ## Build & Test
 
 - **Platform:** macOS 14+ (`Package.swift` uses `swift-tools-version: 6.0` with `.swiftLanguageMode(.v5)`).
-- **Commands:** `swift build`, `swift test`, or `./build.sh` (outputs to `dist/NXNative Builder.app`).
+- **Commands:** `swift build`, `swift test`, or `./build.sh` (outputs to `dist/nxCompile.app`).
 
 ## Anti-Patterns (Forbidden)
 

@@ -51,6 +51,10 @@ enum LogFormatter {
         pattern: #"(?:^|\s)[✓]"#,
         options: [.anchorsMatchLines]
     )
+    private static let deployedRegex = try? NSRegularExpression(
+        pattern: #"^Deployed\s+.+$"#,
+        options: [.anchorsMatchLines]
+    )
 
     static func stripANSI(_ text: String) -> String {
         guard let regex = anyANSIRegex else { return text }
@@ -260,6 +264,16 @@ enum LogFormatter {
             }
         }
 
+        if let regex = deployedRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.systemGreen,
+                    .font: boldFont,
+                    .backgroundColor: NSColor.systemGreen.withAlphaComponent(0.08)
+                ], range: match.range)
+            }
+        }
+
         if let regex = bannerRegex {
             let nsPlain = plain as NSString
             for match in regex.matches(in: plain, range: fullRange) {
@@ -287,7 +301,7 @@ enum LogFormatter {
 @MainActor
 @Observable
 final class LogViewerController {
-    private static let logger = Logger(subsystem: "com.nxnative.builder", category: "LogViewer")
+    private static let logger = Logger(subsystem: "com.nxcompile.app", category: "LogViewer")
     var isSearchVisible = false {
         didSet {
             if !isSearchVisible {

@@ -8,7 +8,7 @@ import UserNotifications
 @MainActor
 @Observable
 final class BuildManager {
-    nonisolated private static let logger = Logger(subsystem: "com.nxnative.builder", category: "BuildManager")
+    nonisolated private static let logger = Logger(subsystem: "com.nxcompile.app", category: "BuildManager")
     var games: [GameEntry] = []
     var isLoadingGames: Bool = false
     var selectedGameID: String? {
@@ -42,6 +42,7 @@ final class BuildManager {
     var logRevision: Int = 0
     var preflightChecks: [PreflightCheckItem] = []
     var isRunningPreflight: Bool = false
+    var lastPreflightCheckDate: Date?
     var repoStatus: NXNativeRepoStatus?
     var isPullingRepoUpdates: Bool = false
     var repoUpdateMessage: String?
@@ -71,6 +72,24 @@ final class BuildManager {
         static let checkedGameIDs = "checkedGameIDs"
         static let lastSelectedGameID = "lastSelectedGameID"
         static let pendingQueueGameIDs = "pendingQueueGameIDs"
+        static let didMigrateLegacyDefaults = "didMigrateFromNXNativeBuilder"
+
+        static let migratableKeys = [
+            outputMode,
+            gamesRootPath,
+            sourcesPath,
+            extraPath,
+            nxnativeRepoPath,
+            prodKeysPath,
+            titleIDOverrides,
+            appNameOverrides,
+            checkedGameIDs,
+            lastSelectedGameID,
+            pendingQueueGameIDs,
+            "logFontSize",
+            "logWrapLines",
+            "showCombinedLog",
+        ]
     }
 
     var outputMode: BuildOutputMode {
@@ -187,6 +206,7 @@ final class BuildManager {
     }
 
     init() {
+        Self.migrateLegacyDataIfNeeded()
         let defaults = UserDefaults.standard
         let savedCustomPath = defaults.string(forKey: DefaultsKey.gamesRootPath)
         if let rawMode = defaults.string(forKey: DefaultsKey.outputMode),
@@ -330,11 +350,46 @@ final class BuildManager {
         UserDefaults.standard.set(checked, forKey: DefaultsKey.checkedGameIDs)
     }
 
+    /// Migrates UserDefaults and Application Support data once from the legacy `com.nxnative.builder` bundle.
+    static func migrateLegacyDataIfNeeded(
+        defaults: UserDefaults = .standard,
+        legacyDefaultsProvider: () -> UserDefaults? = { UserDefaults(suiteName: "com.nxnative.builder") },
+        appSupportURL: URL? = nil
+    ) {
+        if !defaults.bool(forKey: DefaultsKey.didMigrateLegacyDefaults) {
+            if let legacy = legacyDefaultsProvider() {
+                for key in DefaultsKey.migratableKeys {
+                    if defaults.object(forKey: key) == nil, let value = legacy.object(forKey: key) {
+                        defaults.set(value, forKey: key)
+                    }
+                }
+            }
+            defaults.set(true, forKey: DefaultsKey.didMigrateLegacyDefaults)
+        }
+
+        guard let baseSupport = appSupportURL ?? FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            return
+        }
+        let legacyDir = baseSupport.appendingPathComponent("NXNativeBuilder", isDirectory: true)
+        let newDir = baseSupport.appendingPathComponent("nxCompile", isDirectory: true)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: legacyDir.path), !fm.fileExists(atPath: newDir.path) {
+            do {
+                try fm.copyItem(at: legacyDir, to: newDir)
+            } catch {
+                logger.error("Failed to migrate Application Support directory: \(error.localizedDescription)")
+            }
+        }
+    }
+
     private static var metadataCacheURL: URL? {
         guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        let dir = appSupport.appendingPathComponent("NXNativeBuilder", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("nxCompile", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         } catch {
@@ -388,6 +443,7 @@ final class BuildManager {
             }.value
             guard let self else { return }
             self.preflightChecks = checks
+            self.lastPreflightCheckDate = Date()
             self.isRunningPreflight = false
         }
     }
@@ -762,8 +818,11 @@ final class BuildManager {
         games[idx].availableUpdateVersion = refreshed.3
     }
 
-    func selectAll(_ selected: Bool) {
+    func selectAll(_ selected: Bool, matching ids: Set<String>? = nil) {
         for i in games.indices {
+            if let ids, !ids.contains(games[i].id) {
+                continue
+            }
             games[i].isSelected = selected
         }
         saveCheckedGames()
@@ -825,9 +884,13 @@ final class BuildManager {
         }
     }
 
-    func buildSelected() {
-        let ids = games.filter { $0.isSelected }.map(\.id)
-        enqueueGames(ids: ids, clearCheckboxes: true)
+    func buildSelected(matching ids: Set<String>? = nil, startIfIdle: Bool = true) {
+        let selectedIDs = games.filter { game in
+            guard game.isSelected else { return false }
+            if let ids { return ids.contains(game.id) }
+            return true
+        }.map(\.id)
+        enqueueGames(ids: selectedIDs, clearCheckboxes: true, startIfIdle: startIfIdle)
     }
 
     func buildAll() {
@@ -855,12 +918,20 @@ final class BuildManager {
         queueItems.first { $0.status == .building }
     }
 
+    var activeQueueGameIDs: Set<String> {
+        Set(queueItems.compactMap { ($0.status == .queued || $0.status == .building) ? $0.id : nil })
+    }
+
     var hasQueuedOrBuildingItems: Bool {
         queueItems.contains { $0.status == .queued || $0.status == .building }
     }
 
     var hasFinishedQueueItems: Bool {
         queueItems.contains { $0.status.isFinished }
+    }
+
+    var hasSucceededQueueItems: Bool {
+        queueItems.contains { $0.status == .succeeded }
     }
 
     var overallQueueProgress: Double {
@@ -996,6 +1067,14 @@ final class BuildManager {
 
     func clearFinishedQueueItems() {
         queueItems.removeAll { $0.status.isFinished }
+        if !isBuilding {
+            totalCount = queueItems.count
+            completedCount = 0
+        }
+    }
+
+    func clearSucceededQueueItems() {
+        queueItems.removeAll { $0.status == .succeeded }
         if !isBuilding {
             totalCount = queueItems.count
             completedCount = 0
@@ -1327,7 +1406,7 @@ final class BuildManager {
                     }
                     try fm.copyItem(at: sourceURL, to: destURL)
                     try fm.removeItem(at: sourceURL)
-                    logs.append("Deployed \(appName).app → \(destURL.path)\n")
+                    logs.append("Deployed \(appName).app → 📁 \(destURL.path)\n\n\n")
                 } catch {
                     logs.append("Failed to deploy \(appName).app: \(error.localizedDescription)\n")
                 }
@@ -1392,7 +1471,7 @@ final class BuildManager {
                 queueItems[nextQueueIdx].startDate = gameStart
                 queueItems[nextQueueIdx].duration = nil
 
-                let header = "=== Building \(games[idx].name) ===\n"
+                let header = "=== [#\(nextQueueIdx + 1)] Building \(games[idx].name) ===\n"
                 appendLog(header, for: id)
 
                 let exitCode = await runBuild(for: games[idx])

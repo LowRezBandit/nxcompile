@@ -162,7 +162,7 @@ struct GameHeaderCard: View {
         .padding(.horizontal, DesignSpacing.md)
         .padding(.vertical, 10)
         .frame(minHeight: DesignLayout.gameCardHeight, maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        .background(DesignSurface.panelContent)
         .onChange(of: game.id) {
             copyResetTask?.cancel()
             copiedTitleID = false
@@ -623,7 +623,7 @@ struct GameHeaderEmptyState: View {
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity)
         .frame(minHeight: DesignLayout.gameCardHeight, maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        .background(DesignSurface.panelContent)
     }
 }
 

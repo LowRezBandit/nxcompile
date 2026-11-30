@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="Resources/AppIcon.png" alt="nxnative Builder Icon" width="128" height="128" />
+<img src="Resources/AppIcon.png" alt="nxCompile Icon" width="128" height="128" />
 
-## NXNative Builder
+## nxCompile
 
 Does only one thing and does it well, building [nxnative](https://github.com/seedds/nxnative) games into native macOS `.app` binaries.
 
 [![Platform](https://img.shields.io/badge/macOS-14%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![CI](https://github.com/LowRezBandit/nxnative-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/LowRezBandit/nxnative-builder/actions/workflows/ci.yml)
-[![GitHub Issues](https://img.shields.io/github/issues/lowrezbandit/nxnative-builder)](https://github.com/LowRezBandit/nxnative-builder/issues)
+[![CI](https://github.com/LowRezBandit/nxcompile/actions/workflows/ci.yml/badge.svg)](https://github.com/LowRezBandit/nxcompile/actions/workflows/ci.yml)
+[![GitHub Issues](https://img.shields.io/github/issues/lowrezbandit/nxcompile)](https://github.com/LowRezBandit/nxcompile/issues)
 
 </div>
 
@@ -56,7 +56,7 @@ Does only one thing and does it well, building [nxnative](https://github.com/see
 ## Prerequisites
 
 - **macOS 14.0+** (Sonoma or newer)
-- **Xcode & Git** (`xcodebuild` and `git` are required at runtime to build games, as well as to compile NXNative Builder from source)
+- **Xcode & Git** (`xcodebuild` and `git` are required at runtime to build games, as well as to compile nxCompile from source)
 - **Python 3** & a local **[nxnative](https://github.com/seedds/nxnative)** checkout (`scripts/build_ipa_from_nsp.py`)
 - **`prod.keys`** (user-provided, required for Switch 1 builds and `nx_extract --contents` scanning)
 
@@ -66,11 +66,11 @@ See [Docs/HOWTO.md](Docs/HOWTO.md#1-installation--initial-setup) for first-time 
 
 ## Installation (Pre-built Release)
 
-1. Download the latest `.zip` from the **Releases** page, unzip it, and move **NXNative Builder.app** to `/Applications`.
+1. Download the latest `.zip` from the **Releases** page, unzip it, and move **nxCompile.app** to `/Applications`.
 2. **Allow the unsigned app in macOS Gatekeeper:** Because the app is not notarized with an Apple Developer ID, macOS will block it on first launch. Use either method:
    - **Terminal (recommended):**
      ```bash
-     xattr -cr "/Applications/NXNative Builder.app"
+     xattr -cr "/Applications/nxCompile.app"
      ```
    - **System Settings:** Try opening the app once, dismiss the warning, then open **System Settings → Privacy & Security** and click **Open Anyway**.
 
@@ -80,10 +80,10 @@ See [Docs/HOWTO.md](Docs/HOWTO.md#1-installation--initial-setup) for first-time 
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/lowrezbandit/nxnative-builder.git
-cd nxnative-builder
+git clone https://github.com/lowrezbandit/nxcompile.git
+cd nxcompile
 
-# 2. Build the macOS .app bundle (outputs to dist/nxnative Builder.app)
+# 2. Build the macOS .app bundle (outputs to dist/nxCompile.app)
 ./build.sh
 ```
 
@@ -101,7 +101,7 @@ On first launch, open **Settings** (`⌘,`) to configure your **Game Sources Fol
 ## Project Structure
 
 ```text
-nxnative-builder/
+nxcompile/
 ├── Package.swift          # SwiftPM manifest (macOS 14+, Swift 6 tools / Swift 5 mode)
 ├── build.sh               # Release .app bundle builder (outputs to dist/)
 ├── Sources/
@@ -120,7 +120,7 @@ nxnative-builder/
 
 - **User & Setup Guide:** [Docs/HOWTO.md](Docs/HOWTO.md)
 - **Contributing & Code Guidelines:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Bug Reports & Feature Requests:** Open an issue in the **[Issues](https://github.com/LowRezBandit/nxnative-builder/issues)** tab on GitHub using the provided templates. Please never upload `prod.keys`, game files, or unredacted personal paths.
+- **Bug Reports & Feature Requests:** Open an issue in the **[Issues](https://github.com/LowRezBandit/nxcompile/issues)** tab on GitHub using the provided templates. Please never upload `prod.keys`, game files, or unredacted personal paths.
 
 ---
 
@@ -132,4 +132,4 @@ This project is licensed under the **GNU General Public License v3.0** — see [
 
 ## Disclaimer
 
-NXNative Builder is a frontend utility for **[nxnative](https://github.com/seedds/nxnative)**. It does **not** include any copyrighted game files, firmware, or encryption keys (`prod.keys`). You are responsible for supplying your own legally owned game backups and keys.
+nxCompile is a frontend utility for **[nxnative](https://github.com/seedds/nxnative)**. It does **not** include any copyrighted game files, firmware, or encryption keys (`prod.keys`). You are responsible for supplying your own legally owned game backups and keys.

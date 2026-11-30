@@ -54,7 +54,7 @@ struct LogPaneView: View {
             Divider()
 
             logToolbar
-                .panelToolbarStyle()
+                .panelToolbarStyle(hasBackground: true)
 
             if logController.isSearchVisible {
                 Divider()
@@ -84,7 +84,7 @@ struct LogPaneView: View {
                              : "Select a game or start a build to view its log.")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(DesignSurface.panelContent)
                 } else if showIssuesOnly && issueCount == 0 {
                     ContentUnavailableView {
                         Label("No Errors or Warnings", systemImage: "checkmark.circle")
@@ -96,7 +96,7 @@ struct LogPaneView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(DesignSurface.panelContent)
                 }
             }
         }

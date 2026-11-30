@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_OUT="${APP_OUT:-$SCRIPT_DIR/dist/NXNative Builder.app}"
+APP_OUT="${APP_OUT:-$SCRIPT_DIR/dist/nxCompile.app}"
 
 mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
 cp "$SCRIPT_DIR/Resources/Info.plist" "$APP_OUT/Contents/Info.plist"
@@ -15,7 +15,7 @@ done < <(find "$SCRIPT_DIR/Sources" -name '*.swift' -print0 | sort -z)
 
 swiftc -O -parse-as-library -framework SwiftUI -framework AppKit \
   "${SWIFT_FILES[@]}" \
-  -o "$APP_OUT/Contents/MacOS/NXNativeBuilder"
+  -o "$APP_OUT/Contents/MacOS/nxCompile"
 
 touch "$APP_OUT"
 echo "Built $APP_OUT"

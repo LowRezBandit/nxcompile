@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 @main
-struct NXNativeBuilderApp: App {
+struct nxCompileApp: App {
     @State private var manager = BuildManager()
 
     init() {
@@ -11,7 +11,7 @@ struct NXNativeBuilderApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("NXNative Builder") {
+        WindowGroup("nxCompile") {
             ContentView(manager: manager)
         }
         .defaultSize(width: 1220, height: 760)

@@ -12,6 +12,11 @@ enum DesignLayout {
     static let gameCardHeight: CGFloat = 252
 }
 
+enum DesignSurface {
+    static let panelContent = Color(nsColor: .textBackgroundColor)
+    static let panelChrome = Color(nsColor: .controlBackgroundColor)
+}
+
 struct PanelHeader<Trailing: View>: View {
     let title: String
     let systemImage: String
@@ -59,7 +64,7 @@ struct PanelHeader<Trailing: View>: View {
         .padding(.horizontal, DesignSpacing.md)
         .padding(.vertical, 6)
         .frame(minHeight: 36)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        .background(DesignSurface.panelChrome)
     }
 }
 
@@ -69,7 +74,7 @@ extension View {
             .padding(.horizontal, DesignSpacing.md)
             .padding(.vertical, 5)
             .frame(minHeight: 34)
-            .background(hasBackground ? Color(nsColor: .controlBackgroundColor).opacity(0.6) : Color.clear)
+            .background(hasBackground ? DesignSurface.panelChrome : Color.clear)
     }
 }
 
@@ -138,7 +143,7 @@ struct FlowLayout: Layout {
 }
 
 extension Notification.Name {
-    static let resetLayout = Notification.Name("NXNativeBuilderResetLayout")
+    static let resetLayout = Notification.Name("nxCompileResetLayout")
 }
 
 struct PersistentSplitView<First: View, Second: View>: NSViewControllerRepresentable {

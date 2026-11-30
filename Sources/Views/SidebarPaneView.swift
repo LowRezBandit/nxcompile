@@ -8,8 +8,21 @@ struct SidebarPaneView: View {
     @State private var sidebarFilter: SidebarFilter = .all
     @FocusState private var isGameListFocused: Bool
 
-    private var selectedCount: Int {
-        manager.games.filter(\.isSelected).count
+    private var visibleGames: [GameEntry] {
+        manager.games.filter(matchesSidebarFilter)
+    }
+
+    private var visibleGameIDs: Set<String> {
+        Set(visibleGames.map(\.id))
+    }
+
+    private var allVisibleSelected: Bool {
+        !visibleGames.isEmpty && visibleGames.allSatisfy(\.isSelected)
+    }
+
+    private var actionableSelectedCount: Int {
+        let activeIDs = manager.activeQueueGameIDs
+        return visibleGames.filter { $0.isSelected && !activeIDs.contains($0.id) }.count
     }
 
     private var failedCount: Int {
@@ -77,6 +90,7 @@ struct SidebarPaneView: View {
                 }
 
                 gamesContent
+                    .background(DesignSurface.panelContent)
 
                 Divider()
 
@@ -130,8 +144,8 @@ struct SidebarPaneView: View {
             badgeCount: manager.games.isEmpty ? nil : manager.games.count
         ) {
             Toggle(isOn: Binding(
-                get: { !manager.games.isEmpty && selectedCount == manager.games.count },
-                set: { manager.selectAll($0) }
+                get: { allVisibleSelected },
+                set: { manager.selectAll($0, matching: visibleGameIDs) }
             )) {
                 Text("Select All")
                     .font(.caption.weight(.medium))
@@ -139,7 +153,7 @@ struct SidebarPaneView: View {
             }
             .toggleStyle(.checkbox)
             .controlSize(.small)
-            .disabled(manager.games.isEmpty)
+            .disabled(visibleGames.isEmpty)
 
             Button {
                 manager.loadGames()
@@ -155,22 +169,22 @@ struct SidebarPaneView: View {
             .disabled(manager.isBuilding)
 
             Menu {
-                Button(selectedCount == manager.games.count && !manager.games.isEmpty ? "Deselect All" : "Select All") {
-                    manager.selectAll(!(selectedCount == manager.games.count && !manager.games.isEmpty))
+                Button(allVisibleSelected ? "Deselect All" : "Select All") {
+                    manager.selectAll(!allVisibleSelected, matching: visibleGameIDs)
                 }
-                .disabled(manager.games.isEmpty || manager.isBuilding)
+                .disabled(visibleGames.isEmpty)
 
                 Button("Select Outdated (\(outdatedCount))") {
                     manager.selectOutdated()
                 }
-                .disabled(outdatedCount == 0 || manager.isBuilding)
+                .disabled(outdatedCount == 0)
 
                 Button {
                     manager.buildOutdated()
                 } label: {
                     Label("Build Outdated (\(outdatedCount))", systemImage: "hammer")
                 }
-                .disabled(outdatedCount == 0 || manager.isBuilding)
+                .disabled(outdatedCount == 0)
 
                 Divider()
 
@@ -247,6 +261,7 @@ struct SidebarPaneView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
             .focused($isGameListFocused)
         }
     }
@@ -255,40 +270,41 @@ struct SidebarPaneView: View {
         HStack(spacing: DesignSpacing.sm) {
             if manager.isBuilding {
                 Button {
-                    manager.buildSelected()
+                    manager.buildSelected(matching: visibleGameIDs)
                 } label: {
-                    Label("Add Selected to Queue (\(selectedCount))", systemImage: "plus.circle")
+                    Label("Add Selected to Queue (\(actionableSelectedCount))", systemImage: "plus.circle")
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut("b", modifiers: .command)
-                .disabled(selectedCount == 0 || manager.games.isEmpty)
+                .disabled(actionableSelectedCount == 0 || visibleGames.isEmpty)
                 .help("Add checked games to the build queue (⌘B)")
             } else {
                 Button {
-                    manager.buildSelected()
+                    manager.buildSelected(matching: visibleGameIDs)
                 } label: {
-                    Label("Build Selected (\(selectedCount))", systemImage: "hammer")
+                    Label("Build Selected (\(actionableSelectedCount))", systemImage: "hammer")
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut("b", modifiers: .command)
-                .disabled(selectedCount == 0 || manager.games.isEmpty)
+                .disabled(actionableSelectedCount == 0 || visibleGames.isEmpty)
                 .help("Build checked games (⌘B)")
+            }
 
-                if failedCount > 0 {
-                    Button {
-                        manager.retryFailed()
-                    } label: {
-                        Label("Retry Failed (\(failedCount))", systemImage: "arrow.clockwise")
-                    }
-                    .tint(.orange)
-                    .buttonStyle(.bordered)
-                    .help("Re-queue all failed builds")
+            if failedCount > 0 {
+                Button {
+                    manager.retryFailed()
+                } label: {
+                    Label("Retry Failed (\(failedCount))", systemImage: "arrow.clockwise")
                 }
+                .tint(.orange)
+                .buttonStyle(.bordered)
+                .help("Re-queue all failed builds")
             }
 
             Spacer()
         }
         .padding(DesignSpacing.md)
+        .background(DesignSurface.panelChrome)
     }
 }
 

@@ -30,12 +30,20 @@ struct BuildQueueView: View {
                 }
 
                 if manager.hasFinishedQueueItems {
-                    Button("Clear Finished") {
-                        manager.clearFinishedQueueItems()
+                    Menu("Clear") {
+                        Button("Clear Succeeded") {
+                            manager.clearSucceededQueueItems()
+                        }
+                        .disabled(!manager.hasSucceededQueueItems)
+
+                        Button("Clear All Finished") {
+                            manager.clearFinishedQueueItems()
+                        }
                     }
-                    .buttonStyle(.bordered)
+                    .menuStyle(.borderedButton)
                     .controlSize(.small)
                     .fixedSize()
+                    .help("Clear finished items from the build queue")
                 }
 
                 Button("Cancel All") {
@@ -70,10 +78,12 @@ struct BuildQueueView: View {
                 ScrollView {
                     LazyVStack(spacing: DesignSpacing.xs) {
                         ForEach(Array(manager.queueItems.enumerated()), id: \.element.id) { index, item in
+                            let game = manager.games.first(where: { $0.id == item.id })
                             BuildQueueRow(
                                 index: index + 1,
                                 item: item,
-                                iconImage: manager.games.first(where: { $0.id == item.id })?.iconImage,
+                                iconImage: game?.iconImage,
+                                builtApps: game?.builtAppURLs ?? [],
                                 isInspected: !showCombinedLog && manager.inspectedLogGameID == item.id,
                                 manager: manager,
                                 onSelect: {
@@ -87,6 +97,7 @@ struct BuildQueueView: View {
                 }
             }
         }
+        .background(DesignSurface.panelContent)
         .frame(minHeight: 140, idealHeight: DesignLayout.gameCardHeight)
         .confirmationDialog(
             "Cancel all queued builds?",
@@ -151,6 +162,7 @@ private struct BuildQueueRow: View {
     let index: Int
     let item: BuildQueueItem
     let iconImage: NSImage?
+    let builtApps: [URL]
     let isInspected: Bool
     let manager: BuildManager
     let onSelect: () -> Void
@@ -261,14 +273,19 @@ private struct BuildQueueRow: View {
         }
         .padding(.horizontal, DesignSpacing.sm)
         .padding(.vertical, 6)
+        .contentShape(.rect(cornerRadius: 7))
+        .onTapGesture(perform: onSelect)
         .background(
             RoundedRectangle(cornerRadius: 7)
-                .fill(isInspected ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                .fill(isInspected ? Color.accentColor.opacity(0.12) : DesignSurface.panelChrome)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7)
                 .strokeBorder(isInspected ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.15), lineWidth: 1)
         )
+        .contextMenu {
+            rowContextMenu
+        }
         .confirmationDialog(
             "Cancel build for \(item.gameName)?",
             isPresented: $showCancelActiveConfirm,
@@ -310,17 +327,125 @@ private struct BuildQueueRow: View {
             .help("Cancel this build and continue queue")
             .accessibilityLabel("Cancel build for \(item.gameName)")
         case .failed, .cancelled, .stopped:
+            HStack(spacing: DesignSpacing.xs) {
+                Button {
+                    manager.retryQueueItem(id: item.id)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Retry (place next in line)")
+                .accessibilityLabel("Retry build for \(item.gameName)")
+
+                dismissButton
+            }
+        case .succeeded:
+            HStack(spacing: DesignSpacing.xs) {
+                if builtApps.count == 1, let appURL = builtApps.first {
+                    Button {
+                        manager.launchApp(at: appURL)
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help("Launch \(appURL.deletingPathExtension().lastPathComponent)")
+                    .accessibilityLabel("Launch \(item.gameName)")
+
+                    Button {
+                        manager.revealInFinder(appURL)
+                    } label: {
+                        Image(systemName: "folder")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help("Reveal .app in Finder")
+                    .accessibilityLabel("Reveal \(item.gameName) in Finder")
+                } else if builtApps.count > 1 {
+                    Menu {
+                        BuiltAppMenuItems(builtApps: builtApps, revealSystemImage: "folder", manager: manager)
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .menuStyle(.borderedButton)
+                    .controlSize(.mini)
+                    .help("Launch or reveal built .app")
+                    .accessibilityLabel("Launch or reveal \(item.gameName)")
+                }
+
+                dismissButton
+            }
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    private var dismissButton: some View {
+        Button {
+            manager.cancelQueueItem(id: item.id)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .help("Dismiss from queue")
+        .accessibilityLabel("Dismiss \(item.gameName) from queue")
+    }
+
+    @ViewBuilder
+    private var rowContextMenu: some View {
+        Button {
+            onSelect()
+        } label: {
+            Label("Inspect Log", systemImage: "doc.text.magnifyingglass")
+        }
+
+        Divider()
+
+        switch item.status {
+        case .queued:
+            Button(role: .destructive) {
+                manager.cancelQueueItem(id: item.id)
+            } label: {
+                Label("Remove from Queue", systemImage: "minus.circle")
+            }
+        case .building:
+            Button(role: .destructive) {
+                showCancelActiveConfirm = true
+            } label: {
+                Label("Cancel Build", systemImage: "stop.circle")
+            }
+        case .failed, .cancelled, .stopped:
             Button {
                 manager.retryQueueItem(id: item.id)
             } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.caption.weight(.semibold))
+                Label("Retry (Place Next in Line)", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .help("Retry (place next in line)")
-            .accessibilityLabel("Retry build for \(item.gameName)")
-        case .succeeded, .idle:
+
+            Button {
+                manager.cancelQueueItem(id: item.id)
+            } label: {
+                Label("Dismiss from Queue", systemImage: "xmark.circle")
+            }
+        case .succeeded:
+            BuiltAppMenuItems(builtApps: builtApps, revealSystemImage: "folder", manager: manager)
+
+            if !builtApps.isEmpty {
+                Divider()
+            }
+
+            Button {
+                manager.cancelQueueItem(id: item.id)
+            } label: {
+                Label("Dismiss from Queue", systemImage: "xmark.circle")
+            }
+        case .idle:
             EmptyView()
         }
     }

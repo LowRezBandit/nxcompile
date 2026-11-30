@@ -26,18 +26,18 @@ jobs:
         run: |
           mkdir -p release-assets
           ditto -c -k --sequesterRsrc --keepParent \
-            "dist/NXNative Builder.app" \
-            "release-assets/NXNative-Builder-${GITHUB_REF_NAME}-macOS.zip"
+            "dist/nxCompile.app" \
+            "release-assets/nxCompile-${GITHUB_REF_NAME}-macOS.zip"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: NXNative Builder ${{ github.ref_name }}
+          name: nxCompile ${{ github.ref_name }}
           generate_release_notes: true
           body: |
-            > **Note (Unsigned macOS App):** If macOS Gatekeeper blocks opening the app on first launch, right-click **NXNative Builder.app → Open**, or run:
+            > **Note (Unsigned macOS App):** If macOS Gatekeeper blocks opening the app on first launch, right-click **nxCompile.app → Open**, or run:
             > ```bash
-            > xattr -cr "/Applications/NXNative Builder.app"
+            > xattr -cr "/Applications/nxCompile.app"
             > ```
           files: |
-            release-assets/NXNative-Builder-${{ github.ref_name }}-macOS.zip
+            release-assets/nxCompile-${{ github.ref_name }}-macOS.zip

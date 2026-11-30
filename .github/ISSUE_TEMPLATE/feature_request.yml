@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest an improvement or new feature for NXNative Builder
+description: Suggest an improvement or new feature for nxCompile
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
@@ -15,7 +15,7 @@ body:
     id: proposal
     attributes:
       label: Proposed Solution
-      description: Describe how you would like this to work in NXNative Builder.
+      description: Describe how you would like this to work in nxCompile.
     validations:
       required: true
 

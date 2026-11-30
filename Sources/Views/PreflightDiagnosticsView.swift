@@ -14,6 +14,23 @@ struct PreflightDiagnosticsView: View {
                 if manager.isRunningPreflight {
                     ProgressView()
                         .controlSize(.small)
+                } else if let summary = summaryStatus {
+                    HStack(spacing: DesignSpacing.xs) {
+                        Image(systemName: summary.iconName)
+                            .accessibilityHidden(true)
+                        Text(summary.label)
+                            .lineLimit(1)
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(summary.color)
+                    .padding(.horizontal, DesignSpacing.sm)
+                    .padding(.vertical, 3)
+                    .background(summary.color.opacity(0.14), in: Capsule())
+                    .id(manager.lastPreflightCheckDate)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.2), value: manager.lastPreflightCheckDate)
+                    .help(lastCheckedTooltip)
+                    .accessibilityElement(children: .combine)
                 }
 
                 Button("Re-check") {
@@ -75,6 +92,28 @@ struct PreflightDiagnosticsView: View {
                 }
             }
         }
+    }
+
+    private var summaryStatus: (label: String, iconName: String, color: Color)? {
+        let checks = manager.preflightChecks
+        guard !checks.isEmpty else { return nil }
+        let failedCount = checks.filter { $0.status == .failed }.count
+        if failedCount > 0 {
+            return ("\(failedCount) failed", "xmark.circle.fill", .red)
+        }
+        let warningCount = checks.filter { $0.status == .warning }.count
+        if warningCount > 0 {
+            let word = warningCount == 1 ? "warning" : "warnings"
+            return ("\(warningCount) \(word)", "exclamationmark.triangle.fill", .orange)
+        }
+        return ("All checks passed", "checkmark.circle.fill", .green)
+    }
+
+    private var lastCheckedTooltip: String {
+        guard let date = manager.lastPreflightCheckDate else {
+            return "Environment check summary"
+        }
+        return "Last checked at \(date.formatted(date: .omitted, time: .shortened))"
     }
 }
 

@@ -1,6 +1,6 @@
-# NXNative Builder — How-To Guide
+# nxCompile — How-To Guide
 
-This guide covers setting up, configuring, and using **NXNative Builder** to build and manage macOS `.app` bundles from `nxnative` game packages.
+This guide covers setting up, configuring, and using **nxCompile** to build and manage macOS `.app` bundles from `nxnative` game packages.
 
 ---
 
@@ -8,11 +8,11 @@ This guide covers setting up, configuring, and using **NXNative Builder** to bui
 
 ### First Launch (Gatekeeper)
 
-If you downloaded a pre-built `.zip` from GitHub Releases, move **NXNative Builder.app** to `/Applications`. Because the app is unsigned, macOS Gatekeeper will block it on first launch until you clear the quarantine attribute or allow it in System Settings:
+If you downloaded a pre-built `.zip` from GitHub Releases, move **nxCompile.app** to `/Applications`. Because the app is unsigned, macOS Gatekeeper will block it on first launch until you clear the quarantine attribute or allow it in System Settings:
 
 - **Terminal (recommended):**
   ```bash
-  xattr -cr "/Applications/NXNative Builder.app"
+  xattr -cr "/Applications/nxCompile.app"
   ```
 - **System Settings:** Try opening the app once, dismiss the warning, then open **System Settings → Privacy & Security** and click **Open Anyway**.
 
@@ -29,11 +29,11 @@ Before building games for the first time, make sure the required tools are insta
    ```bash
    git clone https://github.com/seedds/nxnative.git
    ```
-4. **Verify Setup:** Open **Settings > Preflight Diagnostics** in NXNative Builder to confirm **NXNative Repository**, **Game Sources Folder**, **Python 3**, and **Xcode & Git CLI Tools** all pass.
+4. **Verify Setup:** Open **Settings > Preflight Diagnostics** in nxCompile to confirm **NXNative Repository**, **Game Sources Folder**, **Python 3**, and **Xcode & Git CLI Tools** all pass.
 
 ### Settings
 
-On first launch, an **Onboarding** sheet walks you through the required paths (and you can inspect setup health anytime via **Settings > Preflight Diagnostics**). Open **Settings** (`⌘,`) to configure the paths NXNative Builder uses:
+On first launch, an **Onboarding** sheet walks you through the required paths (and you can inspect setup health anytime via **Settings > Preflight Diagnostics**). Open **Settings** (`⌘,`) to configure the paths nxCompile uses:
 
 - **Game Sources Folder:** Root directory containing one subfolder per game (e.g. `~/Games/_sources`).
 - **Build Output Location:**
@@ -101,7 +101,7 @@ Selecting a game in the sidebar opens its **Game Card** at the top of the detail
 
 When a source folder contains multiple `Title IDs` (detected via `nx_extract --contents` or base package headers):
 
-1. NXNative Builder automatically splits the folder into separate game entries (`<Folder>::<TitleID>`), each passing its own `--title-id` to `scripts/build_ipa_from_nsp.py`.
+1. nxCompile automatically splits the folder into separate game entries (`<Folder>::<TitleID>`), each passing its own `--title-id` to `scripts/build_ipa_from_nsp.py`.
 2. Base, Update, and DLC packages are grouped to their matching game using the 13-character Title ID prefix.
 3. Use the **`App:`** pill on each entry to give each game its own `.app` name (e.g. `Super Macho Galaxy` and `Super Macho Galaxy 2`).
 
@@ -134,6 +134,6 @@ To edit a game's `env.txt`:
 
 ## 7. Developer Notes
 
-- **Project Structure:** Swift Package Manager target (`Package.swift`) with `Sources/App`, `Sources/Models`, `Sources/Services`, `Sources/Views`, and `Tests/NXNativeBuilderTests.swift`.
-- **Packaging:** `./build.sh` builds the release binary and outputs `dist/NXNative Builder.app` (overridable via `APP_OUT`).
+- **Project Structure:** Swift Package Manager target (`Package.swift`) with `Sources/App`, `Sources/Models`, `Sources/Services`, `Sources/Views`, and `Tests/nxCompileTests.swift`.
+- **Packaging:** `./build.sh` builds the release binary and outputs `dist/nxCompile.app` (overridable via `APP_OUT`).
 - **Testing:** Run `swift test` (uses the Swift `Testing` framework).
