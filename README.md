@@ -23,12 +23,15 @@ A clean, native macOS builder for **[nxnative](https://github.com/seedds/nxnativ
 ## Drop In. Build Native.
 
 ### Zero-Friction Library Scanning.
+
 Point nxCompile at your game sources folder and your library organizes itself. It automatically detects `.nsp`, `.xci`, `.nsz`, and `.nup` packages, splits multi-game folders into individual entries, groups Base, Update, and DLC files, and flags when a newer update is ready to build.
 
 ### Smart Pipeline, Zero Guesswork.
+
 Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 and Switch 2 titles by Title ID, appends `prod.keys` automatically when required, and normalizes folder or per-title artwork into crisp `1024×1024` rounded-corner macOS icons.
 
 ### Built for Batch Builds & Clarity.
+
 Build a single game or queue your entire library sequentially—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter down to warnings and errors in one click, search across output, and jump straight to any failure.
 
 ![Build Queue and Live Logs](Docs/screenshots/build-queue.png)
@@ -36,24 +39,29 @@ Build a single game or queue your entire library sequentially—with cancel, ret
 ### Per-Game Control Without Terminal Diving.
 
 #### Built-In `env.txt` Editor
+
 Fine-tune individual titles without touching hidden folders. Create, edit, and reveal per-title `nxnative` runtime overrides directly in the app.
 
 ![env.txt Editor](Docs/screenshots/env-editor.png)
 
 #### Game Notes Viewer
+
 Inspect per-title `nxnative` `readme.md` compatibility and setup notes right alongside your library, and customize output `.app` names or override Title IDs in place.
 
 ![nxnative README.md Viewer](Docs/screenshots/nxnative-readme.png)
 
 ### Preflight Diagnostics & Settings.
+
 Validate your `nxnative` checkout, Python environment, `prod.keys`, and output paths before you build—and clean up temporary build artifacts in one click.
 
-![Settings and Environment Diagnostics](Docs/screenshots/settings.png)
+<img src="Docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
 
 ### Fast & Lightweight.
+
 Written in pure native Swift and SwiftUI for macOS 14+. Launches instantly and stays out of your way while your builds run.
 
 ### Built for macOS. Made for nxLaunch.
+
 Build directly into `/Applications` or a custom library folder—and launch straight into **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)** out of the box.
 
 <div align="center">
@@ -64,7 +72,7 @@ Build directly into `/Applications` or a custom library folder—and launch stra
 
 #### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
 
-Turn your Mac into a console with a fullscreen TV-mode launcher.
+A fullscreen TV-mode launcher for nxnative and nxCompile games.
 
 [![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
 
@@ -90,7 +98,7 @@ See [Docs/HOWTO.md](Docs/HOWTO.md#1-installation--initial-setup) for first-time 
    ```bash
    xattr -cr "/Applications/nxCompile.app"
    ```
-   *(Or open **System Settings → Privacy & Security** after attempting to launch and click **Open Anyway**.)*
+   _(Or open **System Settings → Privacy & Security** after attempting to launch and click **Open Anyway**.)_
 
 ---
 
