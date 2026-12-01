@@ -1,159 +1,39 @@
+# Contributing to nxCompile
+
+Thanks for your interest in contributing to **nxCompile**!
+
 ## Reporting Issues
 
-- Use the **Bug Report** or **Feature Request** templates in the **Issues** tab on GitHub.
-- Include your macOS version, nxCompile version, and a sanitized Build Log snippet (remove any personal file paths, and never attach `prod.keys` or game files).
+- Use the **Bug Report** or **Feature Request** templates in the **[Issues](https://github.com/LowRezBandit/nxcompile/issues)** tab on GitHub.
+- Include your macOS version, nxCompile version, and a sanitized Build Log snippet.
+- **Never** attach `prod.keys`, game files, or unredacted personal file paths.
 
-## Build & Test
+## Development Setup
 
-- **Platform:** macOS 14+ (`Package.swift` uses `swift-tools-version: 6.0` with `.swiftLanguageMode(.v5)`).
-- **Commands:** `swift build`, `swift test`, or `./build.sh` (outputs to `dist/nxCompile.app`).
+- **Platform:** macOS 14.0+ (Sonoma or newer) with Xcode installed.
+- **Swift Package:** `Package.swift` uses `swift-tools-version: 6.0` with `.swiftLanguageMode(.v5)`.
 
-## Anti-Patterns (Forbidden)
+Useful commands:
 
-Do not generate code matching the "Wrong" examples below. Always use the "Right" idiomatic Swift 6+ / modern macOS equivalents.
-
-### 1. Swift Concurrency & Data Races
-
-- **Never** use `DispatchQueue.main.async` or completion handlers for new asynchronous code.
-- **Never** use `@unchecked Sendable` to silence compiler warnings without a verified lock/synchronization mechanism.
-- **Never** mark an entire class `@MainActor` if only UI-bound properties need main-thread isolation.
-
-```swift
-// ❌ Wrong
-DispatchQueue.global().async {
-let data = fetchItems()
-DispatchQueue.main.async {
-self.items = data
-}
-}
-
-// ✅ Right
-Task {
-let data = await fetchItems()
-await MainActor.run {
-self.items = data
-}
-}
+```bash
+swift build     # Compile the package
+swift test      # Run the unit test suite
+./build.sh      # Build the macOS .app bundle into dist/nxCompile.app
 ```
 
-### 2. Legacy Observation & State Management
+## Code & UI Standards
 
-- **Never** use `ObservableObject`, `@Published`, `@StateObject`, or `@ObservedObject` in new SwiftUI views.
-- **Never** initialize an `@Observable` model inside a view body without `@State`.
+To keep the codebase idiomatic and consistent with native macOS conventions:
 
-```swift
-// ❌ Wrong
-class ViewModel: ObservableObject {
-@Published var count = 0
-}
-struct CounterView: View {
-@StateObject private var vm = ViewModel()
-var body: some View { Text("\(vm.count)") }
-}
+- **Concurrency & State:** Use Swift Concurrency (`async`/`await`, `Task`) and `@Observable` with `@State` rather than `DispatchQueue.main.async` or `ObservableObject` / `@Published`.
+- **SwiftUI & macOS Ergonomics:** Use `NavigationStack` / `NavigationSplitView`, `.foregroundStyle(...)`, `.clipShape(.rect(cornerRadius:))`, `DesignSpacing` tokens (`SharedComponents.swift`), semantic colors, and Dynamic Type text styles. Provide `.help(...)` tooltips and `.accessibilityLabel(...)` on icon-only controls, and guard destructive actions with `.confirmationDialog`.
+- **Safety & Error Handling:** Avoid force-unwraps (`!`), `try!`, and empty `catch {}` blocks; surface actionable errors.
+- **Testing:** Write unit tests using Apple's `Testing` framework (`@Test`, `#expect`, `#require`) rather than `XCTest`.
 
-// ✅ Right
-@Observable
-final class ViewModel {
-var count = 0
-}
-struct CounterView: View {
-@State private var vm = ViewModel()
-var body: some View { Text("\(vm.count)") }
-}
-```
+If you use an AI coding assistant, see [AGENTS.md](AGENTS.md) for the full list of automated code-generation rules.
 
-### 3. Deprecated SwiftUI Modifiers & Navigation
+## Pull Requests
 
-- **Never** use `NavigationView`; always use `NavigationStack` or `NavigationSplitView`.
-- **Never** use `.foregroundColor(...)` or `.cornerRadius(...)`; use `.foregroundStyle(...)` and `.clipShape(.rect(cornerRadius:))`.
-- **Never** use `GeometryReader` just to read screen bounds or proportional sizing when `containerRelativeFrame()` or `VisualEffect` suffices.
-
-### 4. Error Swallowing & Force Unwrapping
-
-- **Never** force-unwrap (`!`) optionals or use `try!` in production targets.
-- **Never** write empty `catch {}` blocks that silently discard errors.
-
-```swift
-// ❌ Wrong
-let url = URL(string: endpoint)!
-do {
-try save(data)
-} catch {}
-
-// ✅ Right
-guard let url = URL(string: endpoint) else {
-throw NetworkError.invalidURL(endpoint)
-}
-do {
-try save(data)
-} catch {
-logger.error("Failed to save data: \(error.localizedDescription)")
-throw error
-}
-```
-
-### 5. Legacy Testing Frameworks
-
-- **Never** write new unit tests using `import XCTest` or `XCTAssert*` assertions unless testing UI (`XCUIApplication`).
-- **Always** use the `Testing` framework (`@Test`, `#expect`, `#require`).
-
-### 6. Hardcoded Styling & Missing Semantic Tokens
-
-- **Never** use hardcoded hex colors, `Color(red:green:blue:)`, or fixed `.font(.system(size:))` in UI views.
-- **Never** use arbitrary magic numbers for padding, spacing, or radii when a semantic token or 4pt/8pt scale applies.
-- **Always** use your project's spacing tokens (e.g., `DesignSpacing` `xs`, `sm`, `md`, `lg` in `SharedComponents.swift`), semantic colors (`Color.primary`, `.secondary`, `Color.accentColor`, `Color(nsColor: .controlBackgroundColor)`), and Dynamic Type text styles (`.caption`, `.callout`, `.body`, `.headline`).
-
-```swift
-// ❌ Wrong
-Text("Build Ready")
-    .font(.system(size: 13, weight: .medium))
-    .foregroundStyle(Color(red: 0.2, green: 0.2, blue: 0.2))
-    .padding(10)
-
-// ✅ Right
-Text("Build Ready")
-    .font(.callout.weight(.medium))
-    .foregroundStyle(.primary)
-    .padding(DesignSpacing.sm)
-```
-
-### 7. macOS Native Feel & iOS-isms
-
-- **Never** apply iOS-only conventions to macOS views (e.g., 44×44pt touch-target minimums, mobile bottom tab bars, or custom window/navigation chrome when native macOS controls exist).
-- **Always** prefer native macOS containers and patterns (`NavigationSplitView`, `Settings`, `.toolbar`, `.sheet`, `.inspector`, and established split/header helpers such as `PersistentSplitView` / `PanelHeader` where present).
-- **Always** support standard macOS desktop ergonomics: resizable panes with sensible minimum widths/heights, `.help(...)` tooltips on icon-only controls, and native context menus.
-
-### 8. UX States, Destructive Actions & Accessibility
-
-- **Never** execute destructive actions (deleting files, clearing caches, cancelling active builds) without a `.confirmationDialog` or explicit user confirmation.
-- **Never** leave views without explicit empty (`ContentUnavailableView`), loading (`ProgressView`), and actionable error states.
-- **Never** rely on color alone to communicate state (pair color with an SF Symbol, label, or badge).
-- **Always** provide `.accessibilityLabel(...)`, `.accessibilityHint(...)`, or `.accessibilityElement(children: .combine)` on icon-only buttons and composite rows, plus keyboard shortcuts (`.keyboardShortcut(...)`) and `@FocusState` where appropriate.
-
-```swift
-// ❌ Wrong
-Button(role: .destructive) {
-    clearAllLogs()
-} label: {
-    Image(systemName: "trash")
-}
-
-// ✅ Right
-Button(role: .destructive) {
-    isConfirmingClear = true
-} label: {
-    Label("Clear Logs", systemImage: "trash")
-}
-.labelStyle(.iconOnly)
-.help("Clear all build logs")
-.accessibilityLabel("Clear all build logs")
-.confirmationDialog("Clear all build logs?", isPresented: $isConfirmingClear) {
-    Button("Clear Logs", role: .destructive) { clearAllLogs() }
-}
-```
-
-### 9. SwiftUI View Performance & Previews
-
-- **Never** perform heavy computation, sorting, file I/O, or state mutation inside a view's `body`.
-- **Never** render large or unbounded collections with `ForEach` inside a plain `VStack`/`HStack`; use `List`, `Table`, or `LazyVStack`/`LazyHStack`.
-- **Always** extract complex `body` sections into focused subviews or `ViewModifier`s, and include `#Preview` blocks covering edge cases (empty state, long/truncating text, and light/dark appearance).
+1. Keep PRs focused on a single bug fix or feature.
+2. Add or update unit tests in `Tests/` for logic changes and verify `swift test` and `./build.sh` pass locally.
+3. Describe the **why** behind your change and include screenshots for UI updates.
