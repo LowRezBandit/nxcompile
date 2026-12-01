@@ -24,15 +24,15 @@ A clean, native macOS builder for **[nxnative](https://github.com/seedds/nxnativ
 
 ### Zero-Friction Library Scanning.
 
-Point nxCompile at your game sources folder and your library organizes itself. It automatically detects `.nsp`, `.xci`, `.nsz`, and `.nup` packages, splits multi-game folders into individual entries, groups Base, Update, and DLC files, and flags when a newer update is ready to build.
+Point nxCompile at your game sources folder and your library organizes itself. It automatically detects `.nsp`, `.xci`, `.nsz`, and `.nup` packages, splits multi-game folders into individual entries, groups Base, Update, and DLC files, and even flags when a newer update is ready to build.
 
 ### Smart Pipeline, Zero Guesswork.
 
-Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 and Switch 2 titles by Title ID, appends `prod.keys` automatically when required, and normalizes folder or per-title artwork into crisp `1024×1024` rounded-corner macOS icons.
+Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 and Switch 2, and turns game artwork into crisp macOS icons.
 
 ### Built for Batch Builds & Clarity.
 
-Build a single game or queue your entire library sequentially—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter down to warnings and errors in one click, search across output, and jump straight to any failure.
+Build a single game or queue your entire library—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter to warnings and errors in one click, and jump straight to any failure.
 
 ![Build Queue and Live Logs](Docs/screenshots/build-queue.png)
 
@@ -46,7 +46,7 @@ Fine-tune individual titles without touching hidden folders. Create, edit, and r
 
 #### Game Notes Viewer
 
-Inspect per-title `nxnative` `readme.md` compatibility and setup notes right alongside your library, and customize output `.app` names or override Title IDs in place.
+Review per-title `nxnative` `readme.md` compatibility and setup notes right alongside your library, and customize output `.app` names or override Title IDs in place.
 
 ![nxnative README.md Viewer](Docs/screenshots/nxnative-readme.png)
 
@@ -63,7 +63,7 @@ Written in pure native Swift and SwiftUI for macOS 14+. Launches instantly and s
 
 ### Built for macOS. Made for nxLaunch.
 
-Build directly into `/Applications` or a custom library folder—and launch straight into **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)** out of the box.
+Build directly into `/Applications` or any custom library folder—and launch straight into **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)** out of the box.
 
 <div align="center">
 
