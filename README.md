@@ -53,8 +53,9 @@ Inspect per-title `nxnative` `readme.md` compatibility and setup notes right alo
 ### Preflight Diagnostics & Settings.
 
 Validate your `nxnative` checkout, Python environment, `prod.keys`, and output paths before you build—and clean up temporary build artifacts in one click.
-
+<div align="center">
 <img src="Docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
+</div>
 
 ### Fast & Lightweight.
 
