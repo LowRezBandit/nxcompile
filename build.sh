@@ -8,6 +8,18 @@ mkdir -p "$APP_OUT/Contents/MacOS" "$APP_OUT/Contents/Resources"
 cp "$SCRIPT_DIR/Resources/Info.plist" "$APP_OUT/Contents/Info.plist"
 cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_OUT/Contents/Resources/AppIcon.icns"
 
+if command -v xcrun >/dev/null 2>&1 && xcrun --find actool >/dev/null 2>&1 && [ -d "$SCRIPT_DIR/Resources/Assets.xcassets" ]; then
+  PARTIAL_PLIST="$(mktemp -t nxcompile-actool.XXXXXX.plist)"
+  xcrun actool \
+    --compile "$APP_OUT/Contents/Resources" \
+    --platform macosx \
+    --minimum-deployment-target 14.0 \
+    --app-icon AppIcon \
+    --output-partial-info-plist "$PARTIAL_PLIST" \
+    "$SCRIPT_DIR/Resources/Assets.xcassets" >/dev/null
+  rm -f "$PARTIAL_PLIST"
+fi
+
 SWIFT_FILES=()
 while IFS= read -r -d '' file; do
   SWIFT_FILES+=("$file")

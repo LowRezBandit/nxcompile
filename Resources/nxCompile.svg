@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="red-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F05252"/>
+      <stop offset="100%" stop-color="#BE2238"/>
+    </linearGradient>
+    <filter id="fg-shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#4A0D10" flood-opacity="0.26"/>
+    </filter>
+  </defs>
+
+  <g id="background">
+    <rect x="48" y="48" width="928" height="928" rx="208" fill="url(#red-grad)"/>
+    <rect x="49" y="49" width="926" height="926" rx="207" fill="none" stroke="#FFFFFF" stroke-opacity="0.17" stroke-width="2"/>
+  </g>
+
+  <g id="foreground" filter="url(#fg-shadow)">
+    <g id="corner-brackets" stroke="#F8F9FA" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M196 316 V268 A72 72 0 0 1 268 196 H316"/>
+      <path d="M708 196 H756 A72 72 0 0 1 828 268 V316"/>
+      <path d="M196 708 V756 A72 72 0 0 0 268 828 H316"/>
+      <path d="M708 828 H756 A72 72 0 0 0 828 756 V708"/>
+    </g>
+
+    <g id="core-nx-monogram">
+      <path d="M318 378 V646 M318 457 A79 79 0 0 1 476 457 V646" fill="none" stroke="#F8F9FA" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M554 378 L706 646 M706 378 L554 646" fill="none" stroke="#F8F9FA" stroke-width="60" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

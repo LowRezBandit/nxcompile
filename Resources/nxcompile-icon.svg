@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="coral-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F76E6B" />
+      <stop offset="100%" stop-color="#E54E4B" />
+    </linearGradient>
+    <filter id="fg-shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#5C1614" flood-opacity="0.22" />
+    </filter>
+  </defs>
+
+  <g id="background">
+    <rect x="48" y="48" width="928" height="928" rx="208" fill="url(#coral-grad)" />
+    <rect x="49" y="49" width="926" height="926" rx="207" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2" />
+  </g>
+
+  <g id="foreground" filter="url(#fg-shadow)">
+    <g id="pins" stroke="#F8F9FA" stroke-width="34" stroke-linecap="round">
+      <line x1="332" y1="120" x2="332" y2="196" />
+      <line x1="452" y1="120" x2="452" y2="196" />
+      <line x1="572" y1="120" x2="572" y2="196" />
+      <line x1="692" y1="120" x2="692" y2="196" />
+
+      <line x1="332" y1="828" x2="332" y2="904" />
+      <line x1="452" y1="828" x2="452" y2="904" />
+      <line x1="572" y1="828" x2="572" y2="904" />
+      <line x1="692" y1="828" x2="692" y2="904" />
+
+      <line x1="120" y1="332" x2="196" y2="332" />
+      <line x1="120" y1="452" x2="196" y2="452" />
+      <line x1="120" y1="572" x2="196" y2="572" />
+      <line x1="120" y1="692" x2="196" y2="692" />
+
+      <line x1="828" y1="332" x2="904" y2="332" />
+      <line x1="828" y1="452" x2="904" y2="452" />
+      <line x1="828" y1="572" x2="904" y2="572" />
+      <line x1="828" y1="692" x2="904" y2="692" />
+    </g>
+
+    <rect id="chip-frame" x="196" y="196" width="632" height="632" rx="96" fill="none" stroke="#F8F9FA" stroke-width="56" />
+
+    <g id="core-nx-monogram">
+      <path d="M318 646 V378 L473 646 V378" fill="none" stroke="#F8F9FA" stroke-width="60" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M554 378 L706 646 M706 378 L554 646" fill="none" stroke="#F8F9FA" stroke-width="60" stroke-linecap="round" />
+    </g>
+  </g>
+</svg>
