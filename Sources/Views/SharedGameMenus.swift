@@ -70,6 +70,20 @@ struct EditEnvMenuItem: View {
     }
 }
 
+struct EditCustomBuildScriptMenuItem: View {
+    let game: GameEntry
+    let manager: BuildManager
+
+    var body: some View {
+        let hasCustomBuild = game.customBuildScriptURL != nil
+        Button {
+            manager.pendingCustomBuildEditorGame = game
+        } label: {
+            Label(hasCustomBuild ? "Edit build.sh…" : "Create build.sh…", systemImage: "terminal")
+        }
+    }
+}
+
 struct GameMenuActions: View {
     let game: GameEntry
     let manager: BuildManager
@@ -123,6 +137,7 @@ struct GameMenuActions: View {
         }
 
         EditEnvMenuItem(game: game, manager: manager)
+        EditCustomBuildScriptMenuItem(game: game, manager: manager)
 
         if showDisabledPlaceholders || !builtApps.isEmpty || !workFolders.isEmpty {
             Divider()

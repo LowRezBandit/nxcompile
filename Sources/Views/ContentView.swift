@@ -102,6 +102,9 @@ struct ContentView: View {
         .sheet(item: $manager.pendingEnvEditorGame) { game in
             EnvEditorSheet(game: game, manager: manager)
         }
+        .sheet(item: $manager.pendingCustomBuildEditorGame) { game in
+            CustomBuildScriptEditorSheet(game: game, manager: manager)
+        }
         .sheet(isPresented: $manager.showOnboardingSheet) {
             OnboardingSetupSheet(manager: manager)
         }

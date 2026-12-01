@@ -63,7 +63,8 @@ enum GameScanner {
             guard isDir else { continue }
 
             let sourcePackages = parseSourcePackages(in: url, metadataCache: metadataCache)
-            guard !sourcePackages.isEmpty else { continue }
+            let customScriptURL = customBuildScriptURL(in: url)
+            guard !sourcePackages.isEmpty || customScriptURL != nil else { continue }
 
             let entries = expandFolderEntries(
                 folderURL: url,
@@ -100,6 +101,7 @@ enum GameScanner {
             metadataCache: metadataCache
         )
         let workFolders = buildWorkFolders(in: folderURL)
+        let customScriptURL = customBuildScriptURL(in: folderURL)
 
         if applicationTitleIDs.count > 1 {
             return applicationTitleIDs.map { titleID in
@@ -137,6 +139,7 @@ enum GameScanner {
                     workFolders: workFolders,
                     availableUpdateVersion: availableUpdate,
                     lastBuildDuration: existing?.lastBuildDuration,
+                    customBuildScriptURL: customScriptURL,
                     log: existing?.log ?? ""
                 )
             }
@@ -169,9 +172,20 @@ enum GameScanner {
                 workFolders: workFolders,
                 availableUpdateVersion: availableUpdate,
                 lastBuildDuration: existing?.lastBuildDuration,
+                customBuildScriptURL: customScriptURL,
                 log: existing?.log ?? ""
             )]
         }
+    }
+
+    static func customBuildScriptURL(in folderURL: URL) -> URL? {
+        let scriptURL = folderURL.appendingPathComponent("build.sh")
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: scriptURL.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else {
+            return nil
+        }
+        return scriptURL
     }
 
     static func uniqueApplicationTitleIDs(
@@ -835,7 +849,10 @@ enum GameScanner {
         return contents.filter { url in
             let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let name = url.lastPathComponent
-            return isDir && (name.hasSuffix("_build") || name.hasSuffix("_survey"))
+            if isDir {
+                return name.hasSuffix("_build") || name.hasSuffix("_survey")
+            }
+            return name.hasSuffix(".app.key")
         }
     }
 

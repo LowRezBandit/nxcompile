@@ -109,9 +109,15 @@ struct GameHeaderCard: View {
                             .textCase(.uppercase)
 
                         if game.sourcePackages.isEmpty {
-                            Label("No .nsp / .xci / .nsz / .nup source files detected", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.orange)
+                            if game.customBuildScriptURL != nil {
+                                Label("Custom build script: build.sh", systemImage: "terminal.fill")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Label("No .nsp / .xci / .nsz / .nup source files detected", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.orange)
+                            }
                         } else {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -434,6 +440,17 @@ struct GameHeaderCard: View {
             .background((isSw2 ? Color.red : Color.blue).opacity(0.12), in: Capsule())
             .help(isSw2 ? "Switch 2 (builds without prod.keys)" : "Switch 1 (builds with prod.keys)")
 
+        if game.customBuildScriptURL != nil {
+            Button {
+                manager.pendingCustomBuildEditorGame = game
+            } label: {
+                MetadataPill(icon: "terminal.fill", text: "Custom Build", tint: .purple)
+            }
+            .buttonStyle(.plain)
+            .help("View or edit build.sh (overrides the standard build process)")
+            .accessibilityLabel("Edit custom build.sh")
+        }
+
         HStack(spacing: DesignSpacing.xs) {
             Button {
                 titleIDDraft = manager.titleIDOverrides[game.id] ?? game.detectedTitleID ?? ""
@@ -707,6 +724,7 @@ private struct GameTechnicalDetailsPopover: View {
 
             detailSection("Paths & Configuration") {
                 envRow
+                customBuildScriptRow
                 pathRow("Source Folder", url: game.folderURL)
                 ForEach(game.builtAppURLs, id: \.path) { appURL in
                     pathRow("Built .app", url: appURL)
@@ -766,6 +784,30 @@ private struct GameTechnicalDetailsPopover: View {
             .disabled(titleID == nil)
             .help(titleID == nil ? "A Title ID is required to edit env.txt" : "Edit env.txt")
             .accessibilityLabel("Edit env.txt")
+        }
+    }
+
+    private var customBuildScriptRow: some View {
+        let hasScript = game.customBuildScriptURL != nil
+        return HStack(spacing: DesignSpacing.xs) {
+            Text("Custom build.sh")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 112, alignment: .leading)
+            Text(hasScript ? "Configured" : "Not Set")
+                .font(.caption)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button {
+                dismiss()
+                manager.pendingCustomBuildEditorGame = game
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help(hasScript ? "View or edit build.sh" : "Create build.sh")
+            .accessibilityLabel(hasScript ? "Edit build.sh" : "Create build.sh")
         }
     }
 

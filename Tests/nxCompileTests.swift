@@ -740,6 +740,32 @@ struct IconDiscoveryTests {
         try BuildManager.removeWorkFolder(buildFolder)
         #expect(fm.fileExists(atPath: buildFolder.path) == false)
     }
+
+    @Test("buildWorkFolders includes .app.key files and removeWorkFolder deletes them")
+    func buildWorkFoldersIncludesAppKeyFiles() throws {
+        let fm = FileManager.default
+        let gameFolder = fm.temporaryDirectory
+            .appendingPathComponent("nxnative-key-test-\(UUID().uuidString)", isDirectory: true)
+        let buildDir = gameFolder.appendingPathComponent("01006F8002326000_build", isDirectory: true)
+        let keyFile = gameFolder.appendingPathComponent("Animal Crossing - New Horizons.app.key")
+        let keyDir = gameFolder.appendingPathComponent("ignored.app.key", isDirectory: true)
+        let nspFile = gameFolder.appendingPathComponent("Game.nsp")
+        try fm.createDirectory(at: buildDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: keyDir, withIntermediateDirectories: true)
+        try Data([0xAA, 0xBB]).write(to: keyFile)
+        try Data([0x00]).write(to: nspFile)
+        defer { try? fm.removeItem(at: gameFolder) }
+
+        let found = GameScanner.buildWorkFolders(in: gameFolder)
+        let paths = Set(found.map { $0.standardizedFileURL.path })
+        #expect(paths.contains(buildDir.standardizedFileURL.path))
+        #expect(paths.contains(keyFile.standardizedFileURL.path))
+        #expect(!paths.contains(keyDir.standardizedFileURL.path))
+        #expect(!paths.contains(nspFile.standardizedFileURL.path))
+
+        try BuildManager.removeWorkFolder(keyFile)
+        #expect(!fm.fileExists(atPath: keyFile.path))
+    }
 }
 
 @Suite("LogFormatter")
@@ -806,5 +832,170 @@ struct LogFormatterTests {
         let raw = "\u{1B}[2K\u{1B}[32mOK\u{1B}[0m\u{1B}]0;Title\u{07}"
         let cleaned = manager.stripNonSGRANSI(raw)
         #expect(cleaned == "\u{1B}[32mOK\u{1B}[0m")
+    }
+}
+
+@Suite("Custom build.sh Override")
+struct CustomBuildScriptTests {
+    @Test("scanGames includes folders with only build.sh and ignores build.sh directories")
+    func scanGamesDetectsCustomBuildScript() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-scan-\(UUID().uuidString)")
+        let sourcesDir = tempRoot.appendingPathComponent("sources")
+        let gamesDir = tempRoot.appendingPathComponent("games")
+        let scriptOnlyGame = sourcesDir.appendingPathComponent("CustomOnlyGame")
+        let bothGame = sourcesDir.appendingPathComponent("HybridGame")
+        let dirNamedBuildSh = sourcesDir.appendingPathComponent("FolderWithBuildDir")
+
+        try fm.createDirectory(at: scriptOnlyGame, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bothGame, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dirNamedBuildSh.appendingPathComponent("build.sh"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: gamesDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        try "#!/bin/bash\necho custom\n".write(
+            to: scriptOnlyGame.appendingPathComponent("build.sh"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "#!/bin/bash\necho hybrid\n".write(
+            to: bothGame.appendingPathComponent("build.sh"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try Data().write(to: bothGame.appendingPathComponent("Hybrid [0100ABCD12340000][v0].nsp"))
+
+        let entries = GameScanner.scanGames(
+            sourcesURL: sourcesDir,
+            gamesRootURL: gamesDir,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+
+        #expect(entries.count == 2)
+        let customEntry = try #require(entries.first(where: { $0.name == "CustomOnlyGame" }))
+        #expect(customEntry.sourcePackages.isEmpty)
+        #expect(customEntry.customBuildScriptURL?.standardizedFileURL == scriptOnlyGame.appendingPathComponent("build.sh").standardizedFileURL)
+
+        let hybridEntry = try #require(entries.first(where: { $0.name == "HybridGame" }))
+        #expect(hybridEntry.sourcePackages.count == 1)
+        #expect(hybridEntry.customBuildScriptURL?.standardizedFileURL == bothGame.appendingPathComponent("build.sh").standardizedFileURL)
+    }
+
+    @Test("runBuild executes build.sh in game folder and captures output and exit code")
+    @MainActor
+    func runBuildExecutesCustomScript() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-run-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("MyCustomGame")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        try """
+        #!/bin/bash
+        pwd
+        echo "custom-build-ran"
+        """.write(to: scriptURL, atomically: true, encoding: .utf8)
+
+        let game = GameEntry(
+            id: "MyCustomGame",
+            name: "MyCustomGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: scriptURL
+        )
+        let manager = BuildManager(previewGames: [game])
+        let exitCode = await manager.runBuild(for: game)
+
+        #expect(exitCode == 0)
+        let log = manager.games.first(where: { $0.id == "MyCustomGame" })?.log ?? ""
+        #expect(log.contains("Running: bash build.sh"))
+        #expect(log.contains("custom-build-ran"))
+        #expect(log.contains(gameFolder.standardizedFileURL.path))
+
+        try "#!/bin/bash\nexit 42\n".write(to: scriptURL, atomically: true, encoding: .utf8)
+        let failCode = await manager.runBuild(for: game)
+        #expect(failCode == 42)
+    }
+
+    @Test("readCustomBuildScript and saveCustomBuildScript read template, write file with +x, and update game state")
+    @MainActor
+    func readAndSaveCustomBuildScript() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-edit-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("EditableGame")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let game = GameEntry(
+            id: "EditableGame",
+            name: "EditableGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        let initialContent = try manager.readCustomBuildScript(for: game)
+        #expect(initialContent == BuildManager.defaultCustomBuildScriptTemplate)
+
+        let updatedContent = "#!/bin/bash\necho edited\n"
+        try manager.saveCustomBuildScript(updatedContent, for: game)
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        #expect(fm.fileExists(atPath: scriptURL.path))
+        #expect(try manager.readCustomBuildScript(for: game) == updatedContent)
+        #expect(manager.games.first?.customBuildScriptURL?.standardizedFileURL == scriptURL.standardizedFileURL)
+
+        let attrs = try fm.attributesOfItem(atPath: scriptURL.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        #expect((perms & 0o100) == 0o100)
+    }
+
+    @Test("deployBuiltApps moves .app produced by custom build.sh to configured output folder")
+    @MainActor
+    func deployBuiltAppsAfterCustomBuild() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-deploy-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("CustomAppGame")
+        let outputFolder = tempRoot.appendingPathComponent("Output")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outputFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        try """
+        #!/bin/bash
+        mkdir -p "CustomAppGame.app/Contents"
+        touch "CustomAppGame.app/Contents/Info.plist"
+        """.write(to: scriptURL, atomically: true, encoding: .utf8)
+
+        let game = GameEntry(
+            id: "CustomAppGame",
+            name: "CustomAppGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: scriptURL
+        )
+        let manager = BuildManager(previewGames: [game])
+        manager.outputMode = .custom
+        manager.customGamesRootPath = outputFolder.path
+
+        let exitCode = await manager.runBuild(for: game)
+        #expect(exitCode == 0)
+        await manager.deployBuiltApps(for: game)
+
+        let expectedDest = GameScanner.builtAppURL(
+            for: "CustomAppGame",
+            gamesRootURL: outputFolder,
+            flatOutputLayout: false
+        )
+        #expect(fm.fileExists(atPath: expectedDest.path))
+        #expect(!fm.fileExists(atPath: gameFolder.appendingPathComponent("CustomAppGame.app").path))
     }
 }

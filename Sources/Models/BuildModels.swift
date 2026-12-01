@@ -136,6 +136,7 @@ struct GameEntry: Identifiable {
     var workFolders: [URL] = []
     var availableUpdateVersion: String? = nil
     var lastBuildDuration: TimeInterval? = nil
+    var customBuildScriptURL: URL? = nil
     var log: String = ""
 }
 

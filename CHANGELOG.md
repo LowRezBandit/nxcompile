@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Custom `build.sh` Override:** Automatic detection of `build.sh` in source game folders (including folders without `.nsp`, `.xci`, `.nsz`, or `.nup` files) to override the standard `nxnative` build process, executing `/bin/bash build.sh` in the game folder and deploying any produced `.app` bundle to the configured output directory.
+- **Custom `build.sh` Editor:** Built-in `CustomBuildScriptEditorSheet` to view, edit, or create `build.sh` (with `0755` permissions), accessible from the **Custom Build** badge in `GameHeaderCard`, the **Technical Details** popover, and the **Edit / Create build.sh…** menu item.
+
+### Changed
+
+- **Build Artifact Cleanup:** `Delete Build Folders` and `Clean All Build Folders` now also detect and remove `*.app.key` artifact files in game source folders.
+
 ## [1.0.0] - 2026-12-01
 
 ### Added

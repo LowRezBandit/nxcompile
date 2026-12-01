@@ -50,6 +50,7 @@ final class BuildManager {
     var pendingCleanFoldersGame: GameEntry?
     var pendingCleanBuiltAppGame: GameEntry?
     var pendingEnvEditorGame: GameEntry?
+    var pendingCustomBuildEditorGame: GameEntry?
 
     private static let maxLogCharacters = 500_000
 
@@ -1192,6 +1193,35 @@ final class BuildManager {
         try content.write(to: url, atomically: true, encoding: .utf8)
     }
 
+    static let defaultCustomBuildScriptTemplate = """
+        #!/bin/bash
+        set -euo pipefail
+
+        """
+
+    func customBuildScriptFileURL(for game: GameEntry) -> URL {
+        game.folderURL.appendingPathComponent("build.sh", isDirectory: false)
+    }
+
+    func readCustomBuildScript(for game: GameEntry) throws -> String {
+        if let existingURL = GameScanner.customBuildScriptURL(in: game.folderURL) {
+            return try String(contentsOf: existingURL, encoding: .utf8)
+        }
+        return Self.defaultCustomBuildScriptTemplate
+    }
+
+    func saveCustomBuildScript(_ content: String, for game: GameEntry) throws {
+        let url = customBuildScriptFileURL(for: game)
+        try FileManager.default.createDirectory(at: game.folderURL, withIntermediateDirectories: true)
+        try content.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+
+        let targetFolder = game.folderURL.standardizedFileURL
+        for idx in games.indices where games[idx].folderURL.standardizedFileURL == targetFolder {
+            games[idx].customBuildScriptURL = url
+        }
+    }
+
     func readmeFileURL(for titleID: String, repoURL: URL? = nil) -> URL? {
         let trimmed = titleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -1296,12 +1326,14 @@ final class BuildManager {
             Self.logger.warning("Initial removeItem failed for \(folder.lastPathComponent), restoring write permissions: \(error.localizedDescription)")
         }
 
-        ensureOwnerWritable(at: folder, isDirectory: true, fm: fm)
-        if let enumerator = fm.enumerator(
-            at: folder,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: []
-        ) {
+        let rootIsDir = (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        ensureOwnerWritable(at: folder, isDirectory: rootIsDir, fm: fm)
+        if rootIsDir,
+           let enumerator = fm.enumerator(
+               at: folder,
+               includingPropertiesForKeys: [.isDirectoryKey],
+               options: []
+           ) {
             for case let itemURL as URL in enumerator {
                 let isDir = (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 ensureOwnerWritable(at: itemURL, isDirectory: isDir, fm: fm)
@@ -1328,7 +1360,7 @@ final class BuildManager {
         }
     }
 
-    private func deployBuiltApps(for game: GameEntry) async {
+    func deployBuiltApps(for game: GameEntry) async {
         let gamesRoot = gamesRootURL
         let flatLayout = useFlatOutputLayout
         let appName = effectiveAppName(for: game)
@@ -1618,55 +1650,64 @@ final class BuildManager {
         }.value
     }
 
-    private func runBuild(for game: GameEntry) async -> Int32 {
-        await refreshXcrunCache()
+    func runBuild(for game: GameEntry) async -> Int32 {
         let gameID = game.id
         let executableURL: URL
         let arguments: [String]
         let workingDirectory: URL
         var extraEnv: [String: String] = [:]
 
-        let repoURL = nxnativeRepoURL
-        let venvDir = repoURL.appendingPathComponent(".venv")
-        let venvPython = venvDir.appendingPathComponent("bin/python3")
-
-        var args: [String] = []
-        if FileManager.default.fileExists(atPath: venvPython.path) {
-            executableURL = venvPython
-            extraEnv["VIRTUAL_ENV"] = venvDir.path
+        if let customScriptURL = GameScanner.customBuildScriptURL(in: game.folderURL) {
+            executableURL = URL(fileURLWithPath: "/bin/bash")
+            arguments = [customScriptURL.lastPathComponent]
+            workingDirectory = game.folderURL
         } else {
-            executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            args.append("python3")
-        }
+            await refreshXcrunCache()
 
-        args.append("scripts/build_ipa_from_nsp.py")
-        args.append(game.folderURL.path)
+            let repoURL = nxnativeRepoURL
+            let venvDir = repoURL.appendingPathComponent(".venv")
+            let venvPython = venvDir.appendingPathComponent("bin/python3")
 
-        if !effectiveIsSwitch2(for: game) {
-            let keys = prodKeysPath.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !keys.isEmpty {
-                args.append("-k")
-                args.append(keys)
+            var args: [String] = []
+            if FileManager.default.fileExists(atPath: venvPython.path) {
+                executableURL = venvPython
+                extraEnv["VIRTUAL_ENV"] = venvDir.path
+            } else {
+                executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                args.append("python3")
             }
+
+            args.append("scripts/build_ipa_from_nsp.py")
+            args.append(game.folderURL.path)
+
+            if !effectiveIsSwitch2(for: game) {
+                let keys = prodKeysPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !keys.isEmpty {
+                    args.append("-k")
+                    args.append(keys)
+                }
+            }
+
+            args.append("--platform")
+            args.append("mac-app")
+            args.append("--app-name")
+            args.append(effectiveAppName(for: game))
+
+            if let iconURL = game.iconURL {
+                let buildIconURL = GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
+                args.append("--icon")
+                args.append(buildIconURL.path)
+            }
+            if let titleID = effectiveTitleID(for: game) {
+                args.append("--title-id")
+                args.append(titleID)
+            }
+
+            arguments = args
+            workingDirectory = repoURL
+            extraEnv["PYTHONUNBUFFERED"] = "1"
         }
 
-        args.append("--platform")
-        args.append("mac-app")
-        args.append("--app-name")
-        args.append(effectiveAppName(for: game))
-
-        if let iconURL = game.iconURL {
-            let buildIconURL = GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
-            args.append("--icon")
-            args.append(buildIconURL.path)
-        }
-        if let titleID = effectiveTitleID(for: game) {
-            args.append("--title-id")
-            args.append(titleID)
-        }
-
-        arguments = args
-        workingDirectory = repoURL
         let cmdPreview = ([executableURL.lastPathComponent] + arguments).joined(separator: " ")
         appendLog("Running: \(cmdPreview)\n", for: gameID)
 
@@ -1687,7 +1728,6 @@ final class BuildManager {
             let currentPath = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
             let trimmedExtra = extraPath.trimmingCharacters(in: .whitespacesAndNewlines)
             env["PATH"] = trimmedExtra.isEmpty ? currentPath : "\(trimmedExtra):\(currentPath)"
-            env["PYTHONUNBUFFERED"] = "1"
             for (k, v) in extraEnv {
                 env[k] = v
             }
