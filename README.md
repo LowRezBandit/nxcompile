@@ -22,36 +22,53 @@ A clean, native macOS builder for **[nxnative](https://github.com/seedds/nxnativ
 
 ## Drop In. Build Native.
 
-### Zero-Friction Library Scanning
+### Zero-Friction Library Scanning.
 Point nxCompile at your game sources folder and your library organizes itself. It automatically detects `.nsp`, `.xci`, `.nsz`, and `.nup` packages, splits multi-game folders into individual entries, groups Base, Update, and DLC files, and flags when a newer update is ready to build.
 
-### Smart Pipeline, Zero Guesswork
+### Smart Pipeline, Zero Guesswork.
 Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 and Switch 2 titles by Title ID, appends `prod.keys` automatically when required, and normalizes folder or per-title artwork into crisp `1024×1024` rounded-corner macOS icons.
 
-### Built for Batch Builds & Clarity
+### Built for Batch Builds & Clarity.
 Build a single game or queue your entire library sequentially—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter down to warnings and errors in one click, search across output, and jump straight to any failure.
 
-### Per-Game Control Without Terminal Diving
-Fine-tune individual titles without leaving the app. View or override Title IDs, customize output `.app` names, inspect per-title `nxnative` `readme.md` notes, and edit `env.txt` runtime overrides directly in the built-in editor.
-
-### Native macOS. Made for nxLaunch.
-Written in pure native Swift and SwiftUI for macOS 14+. Build directly into `/Applications` or a custom library folder, clean up temporary build artifacts in one click, and launch straight into **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)** out of the box.
-
----
-
-## See It in Action
-
 ![Build Queue and Live Logs](Docs/screenshots/build-queue.png)
-**Build Queue & Live Logs** — Queue multiple titles with color-coded logs, issue filtering, and instant error navigation
+
+### Per-Game Control Without Terminal Diving.
+
+#### Built-In `env.txt` Editor
+Fine-tune individual titles without touching hidden folders. Create, edit, and reveal per-title `nxnative` runtime overrides directly in the app.
 
 ![env.txt Editor](Docs/screenshots/env-editor.png)
-**Built-In `env.txt` Editor** — Manage per-title `nxnative` runtime overrides without touching hidden folders
+
+#### Game Notes Viewer
+Inspect per-title `nxnative` `readme.md` compatibility and setup notes right alongside your library, and customize output `.app` names or override Title IDs in place.
 
 ![nxnative README.md Viewer](Docs/screenshots/nxnative-readme.png)
-**Game Notes Viewer** — Inspect per-title `nxnative` compatibility and setup notes right alongside your library
+
+### Preflight Diagnostics & Settings.
+Validate your `nxnative` checkout, Python environment, `prod.keys`, and output paths before you build—and clean up temporary build artifacts in one click.
 
 ![Settings and Environment Diagnostics](Docs/screenshots/settings.png)
-**Preflight Diagnostics & Settings** — Validate `nxnative`, Python, `prod.keys`, and output paths before you build
+
+### Fast & Lightweight.
+Written in pure native Swift and SwiftUI for macOS 14+. Launches instantly and stays out of your way while your builds run.
+
+### Built for macOS. Made for nxLaunch.
+Build directly into `/Applications` or a custom library folder—and launch straight into **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)** out of the box.
+
+<div align="center">
+
+<a href="https://github.com/LowRezBandit/nxlaunch">
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/assets/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
+</a>
+
+#### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
+
+Turn your Mac into a console with a fullscreen TV-mode launcher.
+
+[![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
+
+</div>
 
 ---
 
