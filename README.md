@@ -32,7 +32,9 @@ Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 an
 
 Build a single game or queue your entire library—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter to warnings and errors in one click, and jump straight to any failure.
 
-![Build Queue and Live Logs](Docs/screenshots/build-queue.png)
+<div align="center">
+<img src="Docs/screenshots/build-queue.png" alt="Build Queue and Live Logs" width="600" />
+</div>
 
 ### Per-Game Control Without Terminal Diving.
 
