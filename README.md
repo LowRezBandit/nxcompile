@@ -28,7 +28,7 @@ Point nxCompile at your game sources folder and your library organizes itself. I
 
 Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 and Switch 2, and turns game artwork into crisp macOS icons.
 
-### Built for Batch Builds & Clarity.
+### Designed for Batch Builds.
 
 Build a single game or queue your entire library—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter to warnings and errors in one click, and jump straight to any failure.
 
