@@ -72,24 +72,6 @@ final class BuildManager {
         static let checkedGameIDs = "checkedGameIDs"
         static let lastSelectedGameID = "lastSelectedGameID"
         static let pendingQueueGameIDs = "pendingQueueGameIDs"
-        static let didMigrateLegacyDefaults = "didMigrateFromNXNativeBuilder"
-
-        static let migratableKeys = [
-            outputMode,
-            gamesRootPath,
-            sourcesPath,
-            extraPath,
-            nxnativeRepoPath,
-            prodKeysPath,
-            titleIDOverrides,
-            appNameOverrides,
-            checkedGameIDs,
-            lastSelectedGameID,
-            pendingQueueGameIDs,
-            "logFontSize",
-            "logWrapLines",
-            "showCombinedLog",
-        ]
     }
 
     var outputMode: BuildOutputMode {
@@ -206,7 +188,6 @@ final class BuildManager {
     }
 
     init() {
-        Self.migrateLegacyDataIfNeeded()
         let defaults = UserDefaults.standard
         let savedCustomPath = defaults.string(forKey: DefaultsKey.gamesRootPath)
         if let rawMode = defaults.string(forKey: DefaultsKey.outputMode),
@@ -348,41 +329,6 @@ final class BuildManager {
     func saveCheckedGames() {
         let checked = games.filter { $0.isSelected }.map { $0.id }
         UserDefaults.standard.set(checked, forKey: DefaultsKey.checkedGameIDs)
-    }
-
-    /// Migrates UserDefaults and Application Support data once from the legacy `com.nxnative.builder` bundle.
-    static func migrateLegacyDataIfNeeded(
-        defaults: UserDefaults = .standard,
-        legacyDefaultsProvider: () -> UserDefaults? = { UserDefaults(suiteName: "com.nxnative.builder") },
-        appSupportURL: URL? = nil
-    ) {
-        if !defaults.bool(forKey: DefaultsKey.didMigrateLegacyDefaults) {
-            if let legacy = legacyDefaultsProvider() {
-                for key in DefaultsKey.migratableKeys {
-                    if defaults.object(forKey: key) == nil, let value = legacy.object(forKey: key) {
-                        defaults.set(value, forKey: key)
-                    }
-                }
-            }
-            defaults.set(true, forKey: DefaultsKey.didMigrateLegacyDefaults)
-        }
-
-        guard let baseSupport = appSupportURL ?? FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return
-        }
-        let legacyDir = baseSupport.appendingPathComponent("NXNativeBuilder", isDirectory: true)
-        let newDir = baseSupport.appendingPathComponent("nxCompile", isDirectory: true)
-        let fm = FileManager.default
-        if fm.fileExists(atPath: legacyDir.path), !fm.fileExists(atPath: newDir.path) {
-            do {
-                try fm.copyItem(at: legacyDir, to: newDir)
-            } catch {
-                logger.error("Failed to migrate Application Support directory: \(error.localizedDescription)")
-            }
-        }
     }
 
     private static var metadataCacheURL: URL? {
