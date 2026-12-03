@@ -73,6 +73,8 @@ Build directly into `/Applications` or any custom library folder—and launch st
 
 #### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
 
+<img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
+
 A fullscreen TV-mode launcher for nxnative and nxCompile games.
 
 [![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
