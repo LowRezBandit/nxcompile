@@ -43,6 +43,8 @@ struct EnvEditorSheet: View {
                 }
             }
 
+            overrideNotice
+
             TextEditor(text: $content)
                 .font(.callout.monospaced())
                 .scrollContentBackground(.hidden)
@@ -95,10 +97,29 @@ struct EnvEditorSheet: View {
             }
         }
         .padding(16)
-        .frame(minWidth: 480, idealWidth: 560, minHeight: 320, idealHeight: 390)
+        .frame(minWidth: 480, idealWidth: 560, minHeight: 350, idealHeight: 420)
         .task(id: game.id) {
             load()
         }
+    }
+
+    private var overrideNotice: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.sm) {
+            Image(systemName: "info.circle.fill")
+                .font(.callout)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+
+            Text("Values here override launcher settings (nxLaunch and the game’s launch window).")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DesignSpacing.md)
+        .padding(.vertical, DesignSpacing.sm)
+        .background(Color.accentColor.opacity(0.08), in: .rect(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
     }
 
     private func load() {

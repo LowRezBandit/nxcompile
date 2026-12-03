@@ -109,7 +109,7 @@ See [docs/HOWTO.md](docs/HOWTO.md#1-installation--initial-setup) for first-time 
 git clone https://github.com/LowRezBandit/nxcompile.git
 cd nxcompile
 make
-make install   # Or `make run` to launch directly from dist/
+make install
 ```
 
 To build and run the test suite with Swift Package Manager:
