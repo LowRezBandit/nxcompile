@@ -134,6 +134,6 @@ To edit a game's `env.txt`:
 
 ## 7. Developer Notes
 
-- **Project Structure:** Swift Package Manager target (`Package.swift`) with `Sources/App`, `Sources/Models`, `Sources/Services`, `Sources/Views`, and `Tests/nxCompileTests.swift`.
+- **Project Structure:** Swift Package Manager target (`Package.swift`) with `Sources/App`, `Sources/Models`, `Sources/Services`, `Sources/Views`, and `Tests/`.
 - **Packaging:** `./build.sh` builds the release binary and outputs `dist/nxCompile.app` (overridable via `APP_OUT`).
 - **Testing:** Run `swift test` (uses the Swift `Testing` framework).

@@ -14,9 +14,16 @@ xcuserdata/
 
 # Build outputs
 *.app/
+build/
 dist/
+release-assets/
 
-# Internal dev reports & plans
+# Internal dev reports, plans & AI tooling
 dev-docs/
 GEMINI.md
-GEMINI.md
+.impeccable/
+.agents/
+skills-lock.json
+.github/agents/
+.github/hooks/
+.github/skills/

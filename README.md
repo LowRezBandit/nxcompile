@@ -14,7 +14,7 @@ A clean and lightweight native macOS builder for **[nxnative](https://github.com
 
 </div>
 
-![nxCompile Main Window](Docs/screenshots/main-screen.png)
+![nxCompile Main Window](docs/screenshots/main-screen.png)
 
 ---
 
@@ -33,7 +33,7 @@ Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 an
 Build a single game or queue your entire library—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter to warnings and errors in one click, and jump straight to any failure.
 
 <div align="center">
-<img src="Docs/screenshots/build-queue.png" alt="Build Queue and Live Logs" width="600" />
+<img src="docs/screenshots/build-queue.png" alt="Build Queue and Live Logs" width="600" />
 </div>
 
 ### Per-Game Control Without Terminal Diving.
@@ -42,19 +42,19 @@ Build a single game or queue your entire library—with cancel, retry, and resum
 
 Fine-tune individual titles without touching hidden folders. Create, edit, and reveal per-title `nxnative` runtime overrides directly in the app.
 
-![env.txt Editor](Docs/screenshots/env-editor.png)
+![env.txt Editor](docs/screenshots/env-editor.png)
 
 #### Game Notes Viewer
 
 Review per-title `nxnative` `readme.md` compatibility and setup notes right alongside your library, and customize output `.app` names or override Title IDs in place.
 
-![nxnative README.md Viewer](Docs/screenshots/nxnative-readme.png)
+![nxnative README.md Viewer](docs/screenshots/nxnative-readme.png)
 
 ### Preflight Diagnostics & Settings.
 
 Validate your `nxnative` checkout, Python environment, `prod.keys`, and output paths before you build—and clean up temporary build artifacts in one click.
 <div align="center">
-<img src="Docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
+<img src="docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
 </div>
 
 ### Fast & Lightweight.
@@ -68,7 +68,7 @@ Build directly into `/Applications` or any custom library folder—and launch st
 <div align="center">
 
 <a href="https://github.com/LowRezBandit/nxlaunch">
-  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/assets/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/Resources/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
 </a>
 
 #### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
@@ -88,7 +88,7 @@ A fullscreen TV-mode launcher for nxnative and nxCompile games.
 - **Python 3** & a local **[nxnative](https://github.com/seedds/nxnative)** checkout (`scripts/build_ipa_from_nsp.py`)
 - **`prod.keys`** (user-provided; required for Switch 1 builds and `nx_extract --contents` scanning)
 
-See [Docs/HOWTO.md](Docs/HOWTO.md#1-installation--initial-setup) for first-time environment setup steps.
+See [docs/HOWTO.md](docs/HOWTO.md#1-installation--initial-setup) for first-time environment setup steps.
 
 ---
 
@@ -118,7 +118,7 @@ swift build
 swift test
 ```
 
-On first launch, open **Settings** (`⌘,`) to configure your **Game Sources Folder**, **Build Output Location** (`/Applications` or a custom folder), **nxnative Repo Folder**, and **`prod.keys`** path. See [Docs/HOWTO.md](Docs/HOWTO.md) for the complete user guide and [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+On first launch, open **Settings** (`⌘,`) to configure your **Game Sources Folder**, **Build Output Location** (`/Applications` or a custom folder), **nxnative Repo Folder**, and **`prod.keys`** path. See [docs/HOWTO.md](docs/HOWTO.md) for the complete user guide and [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
 
 ---
 

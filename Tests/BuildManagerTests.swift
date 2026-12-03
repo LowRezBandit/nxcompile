@@ -1,0 +1,443 @@
+import AppKit
+import Foundation
+import Testing
+@testable import nxCompile
+
+@Suite("BuildManager Log & Progress Parsing")
+struct BuildManagerLogTests {
+    @Test("stripANSI removes CSI and OSC escape sequences")
+    @MainActor
+    func stripANSISequences() {
+        let manager = BuildManager()
+        let raw = "\u{1B}[31mError:\u{1B}[0m failed \u{1B}]0;title\u{07}done"
+        #expect(manager.stripANSI(raw) == "Error: failed done")
+    }
+
+    @Test("parseProgress updates step progress and label")
+    @MainActor
+    func parseStepProgress() {
+        let manager = BuildManager()
+        manager.parseProgress(from: "[12:34:56] [2/4] Extracting assets: 50%\n")
+        #expect(manager.currentStepLabel == "[2/4] Extracting assets")
+        #expect(abs(manager.currentStepProgress - 0.375) < 0.0001)
+
+        manager.parseProgress(from: "✓ [2/4] Extracting assets\n")
+        #expect(abs(manager.currentStepProgress - 0.5) < 0.0001)
+    }
+}
+
+@Suite("BuildManager Queue")
+struct BuildManagerQueueTests {
+    @MainActor
+    private func makeTestManager() -> BuildManager {
+        let manager = BuildManager()
+        let folder = URL(fileURLWithPath: "/tmp")
+        manager.games = [
+            GameEntry(id: "g1", name: "Game One", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: true),
+            GameEntry(id: "g2", name: "Game Two", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: true),
+            GameEntry(id: "g3", name: "Game Three", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: false)
+        ]
+        return manager
+    }
+
+    @Test("enqueueGames skips active duplicates and clears checkboxes")
+    @MainActor
+    func enqueueDeduplicatesAndClearsCheckboxes() {
+        let manager = makeTestManager()
+        let added1 = manager.enqueueGames(ids: ["g1", "g2"], clearCheckboxes: true, startIfIdle: false)
+        #expect(added1 == ["g1", "g2"])
+        #expect(manager.queueItems.map(\.id) == ["g1", "g2"])
+        #expect(manager.games[0].isSelected == false)
+        #expect(manager.games[1].isSelected == false)
+
+        let added2 = manager.enqueueGames(ids: ["g1", "g3"], clearCheckboxes: true, startIfIdle: false)
+        #expect(added2 == ["g3"])
+        #expect(manager.queueItems.map(\.id) == ["g1", "g2", "g3"])
+    }
+
+    @Test("cancelQueueItem removes queued item and updates overall progress")
+    @MainActor
+    func cancelQueuedItem() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2"], clearCheckboxes: false, startIfIdle: false)
+        manager.queueItems[0].status = .building
+        manager.queueItems[0].progress = 0.5
+        #expect(abs(manager.overallQueueProgress - 0.25) < 0.0001)
+
+        manager.cancelQueueItem(id: "g2")
+        #expect(manager.queueItems.map(\.id) == ["g1"])
+        #expect(manager.games[1].status == .idle)
+        #expect(abs(manager.overallQueueProgress - 0.5) < 0.0001)
+    }
+
+    @Test("retryQueueItem places failed item next in line after building item")
+    @MainActor
+    func retryNextInLine() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2", "g3"], clearCheckboxes: false, startIfIdle: false)
+        manager.isBuilding = true
+        manager.queueItems[0].status = .failed(1)
+        manager.queueItems[1].status = .building
+
+        manager.retryQueueItem(id: "g1", startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == ["g2", "g1", "g3"])
+        #expect(manager.queueItems[1].status == .queued)
+    }
+
+    @Test("resumable queue filters missing games and supports resume and discard")
+    @MainActor
+    func resumableQueueLifecycle() {
+        defer { UserDefaults.standard.removeObject(forKey: "pendingQueueGameIDs") }
+
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2"], clearCheckboxes: false, startIfIdle: false)
+        #expect(UserDefaults.standard.stringArray(forKey: "pendingQueueGameIDs") == ["g1", "g2"])
+
+        manager.cancelQueueItem(id: "g1")
+        #expect(UserDefaults.standard.stringArray(forKey: "pendingQueueGameIDs") == ["g2"])
+
+        manager.cancelQueueItem(id: "g2")
+        #expect(UserDefaults.standard.stringArray(forKey: "pendingQueueGameIDs") == nil)
+
+        manager.restoreResumableQueue(from: ["g3", "missing-id", "g1"])
+        #expect(manager.resumableQueueGameIDs == ["g3", "g1"])
+
+        let resumed = manager.resumeInterruptedQueue(startIfIdle: false)
+        #expect(resumed == ["g3", "g1"])
+        #expect(manager.resumableQueueGameIDs.isEmpty)
+        #expect(manager.queueItems.map(\.id) == ["g3", "g1"])
+
+        manager.restoreResumableQueue(from: ["g2"])
+        #expect(manager.resumableQueueGameIDs == ["g2"])
+        manager.discardInterruptedQueue()
+        #expect(manager.resumableQueueGameIDs.isEmpty)
+    }
+
+    @Test("clearFinishedQueueItems preserves active and queued items")
+    @MainActor
+    func clearFinishedItems() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2", "g3"], clearCheckboxes: false, startIfIdle: false)
+        manager.queueItems[0].status = .succeeded
+        manager.queueItems[1].status = .building
+        manager.isBuilding = true
+
+        manager.clearFinishedQueueItems()
+        #expect(manager.queueItems.map(\.id) == ["g2", "g3"])
+    }
+
+    @Test("inspectQueueItemLog updates log target without changing selectedGameID")
+    @MainActor
+    func inspectQueueLogOnly() {
+        let manager = makeTestManager()
+        manager.selectedGameID = "g1"
+        manager.followActiveBuild = true
+
+        manager.inspectQueueItemLog("g2")
+        #expect(manager.selectedGameID == "g1")
+        #expect(manager.inspectedLogGameID == "g2")
+        #expect(manager.followActiveBuild == false)
+    }
+
+    @Test("selectAll and buildSelected respect matching ID filter")
+    @MainActor
+    func filteredSelectionAndBuild() {
+        let manager = makeTestManager()
+        manager.games[0].isSelected = true
+
+        manager.selectAll(true, matching: Set(["g2", "g3"]))
+        #expect(manager.games.map(\.isSelected) == [true, true, true])
+
+        manager.selectAll(false, matching: Set(["g2"]))
+        #expect(manager.games.map(\.isSelected) == [true, false, true])
+
+        manager.buildSelected(matching: Set(["g2", "g3"]), startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == ["g3"])
+        #expect(manager.games[0].isSelected == true)
+        #expect(manager.games[2].isSelected == false)
+        #expect(manager.activeQueueGameIDs == Set(["g3"]))
+    }
+
+    @Test("clearSucceededQueueItems removes only succeeded items and cancelQueueItem dismisses finished items")
+    @MainActor
+    func clearSucceededAndDismissFinished() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2", "g3"], clearCheckboxes: false, startIfIdle: false)
+        manager.queueItems[0].status = .succeeded
+        manager.queueItems[1].status = .failed(1)
+        manager.queueItems[2].status = .cancelled
+
+        #expect(manager.hasSucceededQueueItems == true)
+        manager.clearSucceededQueueItems()
+        #expect(manager.hasSucceededQueueItems == false)
+        #expect(manager.queueItems.map(\.id) == ["g2", "g3"])
+
+        manager.cancelQueueItem(id: "g2")
+        #expect(manager.queueItems.map(\.id) == ["g3"])
+    }
+}
+
+@Suite("Output Layout")
+struct OutputLayoutTests {
+    @Test("builtAppURL uses flat path for Applications and subfolder for custom folder")
+    func outputPaths() {
+        let appsRoot = URL(fileURLWithPath: "/Applications")
+        let customRoot = URL(fileURLWithPath: "/Volumes/Development/Games")
+
+        let flatURL = GameScanner.builtAppURL(for: "UFO 50", gamesRootURL: appsRoot, flatOutputLayout: true)
+        #expect(flatURL.path == "/Applications/UFO 50.app")
+
+        let nestedURL = GameScanner.builtAppURL(for: "UFO 50", gamesRootURL: customRoot, flatOutputLayout: false)
+        #expect(nestedURL.path == "/Volumes/Development/Games/UFO 50/UFO 50.app")
+    }
+}
+
+@Suite("env.txt Management")
+struct EnvFileTests {
+    @Test("envFileURL resolves title ID subdirectory and read/save round-trips")
+    @MainActor
+    func envFileReadWrite() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxnative-env-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let manager = BuildManager()
+        let url = try #require(manager.envFileURL(for: "0100300012f2a000", baseDirectory: tempRoot))
+        #expect(url.path == tempRoot.appendingPathComponent("0100300012F2A000/env.txt").path)
+        #expect(try manager.readEnvFile(for: "0100300012F2A000", baseDirectory: tempRoot) == "")
+
+        let sample = "MVK_CONFIG_LOG_LEVEL=0\nNX_SOME_FLAG=1\n"
+        try manager.saveEnvFile(sample, for: "0100300012F2A000", baseDirectory: tempRoot)
+        #expect(try manager.readEnvFile(for: "0100300012F2A000", baseDirectory: tempRoot) == sample)
+    }
+}
+
+@Suite("Multi-Game Package Expansion")
+struct MultiGamePackageTests {
+    @Test("expandFolderEntries splits multi-Application folders and groups packages by 13-char Title ID prefix")
+    func expandMultiGameFolder() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Super Mario Galaxy 1 + 2-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let comboNSP = folder.appendingPathComponent("GalaxyCombo.nsp")
+        let upd1NSP = folder.appendingPathComponent("Galaxy1_Update.nsp")
+        let upd2NSP = folder.appendingPathComponent("Galaxy2_Update.nsp")
+
+        let tid1 = "0100111111110000"
+        let tid2 = "0100222222220000"
+        let cache: [String: CachedPackageMetadata] = [
+            comboNSP.path: CachedPackageMetadata(
+                fileSize: 100,
+                modTime: 1,
+                contents: [
+                    PackageContentRecord(kind: "Application", titleID: tid1, version: 0),
+                    PackageContentRecord(kind: "Application", titleID: tid2, version: 0)
+                ]
+            ),
+            upd1NSP.path: CachedPackageMetadata(
+                fileSize: 50,
+                modTime: 1,
+                contents: [PackageContentRecord(kind: "Patch", titleID: "0100111111110800", version: 65536)]
+            ),
+            upd2NSP.path: CachedPackageMetadata(
+                fileSize: 50,
+                modTime: 1,
+                contents: [PackageContentRecord(kind: "Patch", titleID: "0100222222220800", version: 65536)]
+            )
+        ]
+
+        let packages = [
+            SourcePackageInfo(id: "GalaxyCombo.nsp", kinds: [.base], displayName: "GalaxyCombo", version: nil, rawFilename: "GalaxyCombo.nsp", titleID: tid1),
+            SourcePackageInfo(id: "Galaxy1_Update.nsp", kinds: [.update], displayName: "Galaxy1_Update", version: "v1.0.1", rawFilename: "Galaxy1_Update.nsp", titleID: "0100111111110800"),
+            SourcePackageInfo(id: "Galaxy2_Update.nsp", kinds: [.update], displayName: "Galaxy2_Update", version: "v1.0.1", rawFilename: "Galaxy2_Update.nsp", titleID: "0100222222220800")
+        ]
+
+        let folderName = folder.lastPathComponent
+        let entries = GameScanner.expandFolderEntries(
+            folderURL: folder,
+            sourcePackages: packages,
+            metadataCache: cache,
+            gamesRootURL: folder,
+            appNameOverrides: [
+                "\(folderName)::\(tid1)": "Super Mario Galaxy",
+                "\(folderName)::\(tid2)": "Super Mario Galaxy 2"
+            ]
+        )
+
+        #expect(entries.count == 2)
+        #expect(entries[0].id == "\(folderName)::\(tid1)")
+        #expect(entries[0].detectedTitleID == tid1)
+        #expect(entries[0].sourcePackages.map(\.rawFilename) == ["GalaxyCombo.nsp", "Galaxy1_Update.nsp"])
+
+        #expect(entries[1].id == "\(folderName)::\(tid2)")
+        #expect(entries[1].detectedTitleID == tid2)
+        #expect(entries[1].sourcePackages.map(\.rawFilename) == ["GalaxyCombo.nsp", "Galaxy2_Update.nsp"])
+    }
+}
+
+@Suite("Custom build.sh Override")
+struct CustomBuildScriptTests {
+    @Test("scanGames includes folders with only build.sh and ignores build.sh directories")
+    func scanGamesDetectsCustomBuildScript() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-scan-\(UUID().uuidString)")
+        let sourcesDir = tempRoot.appendingPathComponent("sources")
+        let gamesDir = tempRoot.appendingPathComponent("games")
+        let scriptOnlyGame = sourcesDir.appendingPathComponent("CustomOnlyGame")
+        let bothGame = sourcesDir.appendingPathComponent("HybridGame")
+        let dirNamedBuildSh = sourcesDir.appendingPathComponent("FolderWithBuildDir")
+
+        try fm.createDirectory(at: scriptOnlyGame, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bothGame, withIntermediateDirectories: true)
+        try fm.createDirectory(at: dirNamedBuildSh.appendingPathComponent("build.sh"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: gamesDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        try "#!/bin/bash\necho custom\n".write(
+            to: scriptOnlyGame.appendingPathComponent("build.sh"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "#!/bin/bash\necho hybrid\n".write(
+            to: bothGame.appendingPathComponent("build.sh"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try Data().write(to: bothGame.appendingPathComponent("Hybrid [0100ABCD12340000][v0].nsp"))
+
+        let entries = GameScanner.scanGames(
+            sourcesURL: sourcesDir,
+            gamesRootURL: gamesDir,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+
+        #expect(entries.count == 2)
+        let customEntry = try #require(entries.first(where: { $0.name == "CustomOnlyGame" }))
+        #expect(customEntry.sourcePackages.isEmpty)
+        #expect(customEntry.customBuildScriptURL?.standardizedFileURL == scriptOnlyGame.appendingPathComponent("build.sh").standardizedFileURL)
+
+        let hybridEntry = try #require(entries.first(where: { $0.name == "HybridGame" }))
+        #expect(hybridEntry.sourcePackages.count == 1)
+        #expect(hybridEntry.customBuildScriptURL?.standardizedFileURL == bothGame.appendingPathComponent("build.sh").standardizedFileURL)
+    }
+
+    @Test("runBuild executes build.sh in game folder and captures output and exit code")
+    @MainActor
+    func runBuildExecutesCustomScript() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-run-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("MyCustomGame")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        try """
+        #!/bin/bash
+        pwd
+        echo "custom-build-ran"
+        """.write(to: scriptURL, atomically: true, encoding: .utf8)
+
+        let game = GameEntry(
+            id: "MyCustomGame",
+            name: "MyCustomGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: scriptURL
+        )
+        let manager = BuildManager(previewGames: [game])
+        let exitCode = await manager.runBuild(for: game)
+
+        #expect(exitCode == 0)
+        let log = manager.games.first(where: { $0.id == "MyCustomGame" })?.log ?? ""
+        #expect(log.contains("Running: bash build.sh"))
+        #expect(log.contains("custom-build-ran"))
+        #expect(log.contains(gameFolder.standardizedFileURL.path))
+
+        try "#!/bin/bash\nexit 42\n".write(to: scriptURL, atomically: true, encoding: .utf8)
+        let failCode = await manager.runBuild(for: game)
+        #expect(failCode == 42)
+    }
+
+    @Test("readCustomBuildScript and saveCustomBuildScript read template, write file with +x, and update game state")
+    @MainActor
+    func readAndSaveCustomBuildScript() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-edit-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("EditableGame")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let game = GameEntry(
+            id: "EditableGame",
+            name: "EditableGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        let initialContent = try manager.readCustomBuildScript(for: game)
+        #expect(initialContent == BuildManager.defaultCustomBuildScriptTemplate)
+
+        let updatedContent = "#!/bin/bash\necho edited\n"
+        try manager.saveCustomBuildScript(updatedContent, for: game)
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        #expect(fm.fileExists(atPath: scriptURL.path))
+        #expect(try manager.readCustomBuildScript(for: game) == updatedContent)
+        #expect(manager.games.first?.customBuildScriptURL?.standardizedFileURL == scriptURL.standardizedFileURL)
+
+        let attrs = try fm.attributesOfItem(atPath: scriptURL.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        #expect((perms & 0o100) == 0o100)
+    }
+
+    @Test("deployBuiltApps moves .app produced by custom build.sh to configured output folder")
+    @MainActor
+    func deployBuiltAppsAfterCustomBuild() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-deploy-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("CustomAppGame")
+        let outputFolder = tempRoot.appendingPathComponent("Output")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outputFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        try """
+        #!/bin/bash
+        mkdir -p "CustomAppGame.app/Contents"
+        touch "CustomAppGame.app/Contents/Info.plist"
+        """.write(to: scriptURL, atomically: true, encoding: .utf8)
+
+        let game = GameEntry(
+            id: "CustomAppGame",
+            name: "CustomAppGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: scriptURL
+        )
+        let manager = BuildManager(previewGames: [game])
+        manager.outputMode = .custom
+        manager.customGamesRootPath = outputFolder.path
+
+        let exitCode = await manager.runBuild(for: game)
+        #expect(exitCode == 0)
+        await manager.deployBuiltApps(for: game)
+
+        let expectedDest = GameScanner.builtAppURL(
+            for: "CustomAppGame",
+            gamesRootURL: outputFolder,
+            flatOutputLayout: false
+        )
+        #expect(fm.fileExists(atPath: expectedDest.path))
+        #expect(!fm.fileExists(atPath: gameFolder.appendingPathComponent("CustomAppGame.app").path))
+    }
+}

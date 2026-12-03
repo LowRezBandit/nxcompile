@@ -1,122 +1,45 @@
 # Agent Guidelines
 
-This file defines repository-wide coding standards and verification rules for AI coding assistants working in **nxCompile**. For human contributor guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
+This file defines repository-specific standards and verification rules for AI coding assistants working in **nxCompile**. For human contributor guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Shared Skills
+
+General Swift, SwiftUI, Concurrency, Testing, and macOS architecture/packaging standards are provided by installed skills—follow them alongside the repo-specific rules below:
+
+- **Architecture & Decisions:** `macos-app-architecture` (MV pattern, flat `@Observable` properties, subprocess exit-code handling, TextKit 2 vs 1, SwiftPM boundaries)
+- **Language & Frameworks:** `swiftui-expert-skill` (project-local), `write-swift`, `swift-concurrency`, `swift-testing-expert`, `axiom-macos`, `macos-spm-app-packaging`
+
+**Architecture Override:** Keep `nxCompile`'s existing folder layout (`Sources/App`, `Sources/Models`, `Sources/Services`, `Sources/Views`, `Tests/`, `Resources/`, `docs/`) rather than switching to `Features/` + `Stores/`.
+
+## Product & Design Context
+
+- **Product & Design Docs:** `docs/PRODUCT.md` and `docs/DESIGN.md` (with `.impeccable/design.json` sidecar) live inside `docs/` rather than the repository root. Always read and update them at `docs/PRODUCT.md` and `docs/DESIGN.md`, and do not recreate duplicates at the root.
 
 ## Build & Test
 
 - **Platform:** macOS 14+ (`Package.swift` uses `swift-tools-version: 6.0` with `.swiftLanguageMode(.v5)`).
-- **Commands:** `swift build`, `swift test`, or `./build.sh` (outputs to `dist/nxCompile.app`).
+- **Commands:** `swift build`, `swift test`, `./build.sh`, or `make` (`make run`, `make install`, `make test`, `make clean`; outputs to `dist/nxCompile.app`).
 
-## Anti-Patterns (Forbidden)
+## Repo-Specific Guardrails
 
-Do not generate code matching the "Wrong" examples below. Always use the "Right" idiomatic Swift 6+ / modern macOS equivalents.
+### 1. Concurrency, State & Safety
 
-### 1. Swift Concurrency & Data Races
+- Use Swift Concurrency (`Task`, `async`/`await`, `@MainActor`) rather than `DispatchQueue.main.async` or completion handlers; never use `@unchecked Sendable` without a verified lock, and isolate only UI-bound state to `@MainActor`.
+- Use `@Observable` with `@State` (never `ObservableObject`, `@Published`, `@StateObject`, or `@ObservedObject`).
+- Never force-unwrap (`!`), use `try!`, or write empty `catch {}` blocks.
 
-- **Never** use `DispatchQueue.main.async` or completion handlers for new asynchronous code.
-- **Never** use `@unchecked Sendable` to silence compiler warnings without a verified lock/synchronization mechanism.
-- **Never** mark an entire class `@MainActor` if only UI-bound properties need main-thread isolation.
+### 2. Design Tokens & Native macOS UI
 
-```swift
-// ❌ Wrong
-DispatchQueue.global().async {
-    let data = fetchItems()
-    DispatchQueue.main.async {
-        self.items = data
-    }
-}
+- **Never** use hardcoded hex colors, `Color(red:green:blue:)`, fixed `.font(.system(size:))`, or arbitrary spacing magic numbers.
+- **Always** use `DesignSpacing` (`xs`, `sm`, `md`, `lg` in `SharedComponents.swift`), semantic colors (`Color.primary`, `.secondary`, `Color.accentColor`, `Color(nsColor: .controlBackgroundColor)`), and Dynamic Type text styles (`.caption`, `.callout`, `.body`, `.headline`).
+- **Always** prefer native macOS containers and repo helpers (`NavigationSplitView`, `Settings`, `.toolbar`, `.sheet`, `.inspector`, `PersistentSplitView`, `PanelHeader`), with `.help(...)` tooltips and resizable panes.
 
-// ✅ Right
-Task {
-    let data = await fetchItems()
-    await MainActor.run {
-        self.items = data
-    }
-}
-```
-
-### 2. Legacy Observation & State Management
-
-- **Never** use `ObservableObject`, `@Published`, `@StateObject`, or `@ObservedObject` in new SwiftUI views.
-- **Never** initialize an `@Observable` model inside a view body without `@State`.
-
-```swift
-// ❌ Wrong
-class ViewModel: ObservableObject {
-    @Published var count = 0
-}
-struct CounterView: View {
-    @StateObject private var vm = ViewModel()
-    var body: some View { Text("\(vm.count)") }
-}
-
-// ✅ Right
-@Observable
-final class ViewModel {
-    var count = 0
-}
-struct CounterView: View {
-    @State private var vm = ViewModel()
-    var body: some View { Text("\(vm.count)") }
-}
-```
-
-### 3. Deprecated SwiftUI Modifiers & Navigation
-
-- **Never** use `NavigationView`; always use `NavigationStack` or `NavigationSplitView`.
-- **Never** use `.foregroundColor(...)` or `.cornerRadius(...)`; use `.foregroundStyle(...)` and `.clipShape(.rect(cornerRadius:))`.
-- **Never** use `GeometryReader` just to read screen bounds or proportional sizing when `containerRelativeFrame()` or `VisualEffect` suffices.
-
-### 4. Error Swallowing & Force Unwrapping
-
-- **Never** force-unwrap (`!`) optionals or use `try!` in production targets.
-- **Never** write empty `catch {}` blocks that silently discard errors.
-
-```swift
-// ❌ Wrong
-let url = URL(string: endpoint)!
-do {
-    try save(data)
-} catch {}
-
-// ✅ Right
-guard let url = URL(string: endpoint) else {
-    throw NetworkError.invalidURL(endpoint)
-}
-do {
-    try save(data)
-} catch {
-    logger.error("Failed to save data: \(error.localizedDescription)")
-    throw error
-}
-```
-
-### 5. Legacy Testing Frameworks
-
-- **Never** write new unit tests using `import XCTest` or `XCTAssert*` assertions unless testing UI (`XCUIApplication`).
-- **Always** use the `Testing` framework (`@Test`, `#expect`, `#require`).
-
-### 6. Hardcoded Styling & Missing Semantic Tokens
-
-- **Never** use hardcoded hex colors, `Color(red:green:blue:)`, or fixed `.font(.system(size:))` in UI views.
-- **Never** use arbitrary magic numbers for padding, spacing, or radii when a semantic token or 4pt/8pt scale applies.
-- **Always** use the project's spacing tokens (`DesignSpacing` `xs`, `sm`, `md`, `lg` in `SharedComponents.swift`), semantic colors (`Color.primary`, `.secondary`, `Color.accentColor`, `Color(nsColor: .controlBackgroundColor)`), and Dynamic Type text styles (`.caption`, `.callout`, `.body`, `.headline`).
-
-### 7. macOS Native Feel & iOS-isms
-
-- **Never** apply iOS-only conventions to macOS views (e.g., 44×44pt touch-target minimums, mobile bottom tab bars, or custom window/navigation chrome when native macOS controls exist).
-- **Always** prefer native macOS containers and patterns (`NavigationSplitView`, `Settings`, `.toolbar`, `.sheet`, `.inspector`, and established split/header helpers such as `PersistentSplitView` / `PanelHeader`).
-- **Always** support standard macOS desktop ergonomics: resizable panes with sensible minimum widths/heights, `.help(...)` tooltips on icon-only controls, and native context menus.
-
-### 8. UX States, Destructive Actions & Accessibility
+### 3. UX States, Destructive Actions & Accessibility
 
 - **Never** execute destructive actions (deleting files, clearing caches, cancelling active builds) without a `.confirmationDialog` or explicit user confirmation.
-- **Never** leave views without explicit empty (`ContentUnavailableView`), loading (`ProgressView`), and actionable error states.
-- **Never** rely on color alone to communicate state (pair color with an SF Symbol, label, or badge).
-- **Always** provide `.accessibilityLabel(...)`, `.accessibilityHint(...)`, or `.accessibilityElement(children: .combine)` on icon-only buttons and composite rows, plus keyboard shortcuts (`.keyboardShortcut(...)`) and `@FocusState` where appropriate.
+- **Never** leave views without explicit empty (`ContentUnavailableView`), loading (`ProgressView`), and actionable error states, or rely on color alone to communicate state.
+- **Always** provide `.accessibilityLabel(...)` / `.accessibilityHint(...)` on icon-only controls and composite rows, keyboard shortcuts (`.keyboardShortcut(...)`), and `#Preview` blocks covering edge cases.
 
-### 9. SwiftUI View Performance & Previews
+### 4. Testing
 
-- **Never** perform heavy computation, sorting, file I/O, or state mutation inside a view's `body`.
-- **Never** render large or unbounded collections with `ForEach` inside a plain `VStack`/`HStack`; use `List`, `Table`, or `LazyVStack`/`LazyHStack`.
-- **Always** extract complex `body` sections into focused subviews or `ViewModifier`s, and include `#Preview` blocks covering edge cases (empty state, long/truncating text, and light/dark appearance).
+- Write all unit tests with Apple's `Testing` framework (`@Suite`, `@Test`, `#expect`, `#require`) in focused files under `Tests/` (never `XCTest` unless testing UI with `XCUIApplication`).
