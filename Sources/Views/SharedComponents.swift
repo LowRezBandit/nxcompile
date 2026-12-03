@@ -70,8 +70,7 @@ struct PanelHeader<Trailing: View>: View {
 
 extension View {
     func panelToolbarStyle(hasBackground: Bool = false) -> some View {
-        self
-            .padding(.horizontal, DesignSpacing.md)
+        padding(.horizontal, DesignSpacing.md)
             .padding(.vertical, 5)
             .frame(minHeight: 34)
             .background(hasBackground ? DesignSurface.panelChrome : Color.clear)
@@ -126,7 +125,7 @@ struct FlowLayout: Layout {
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
             let neededWidth = current.items.isEmpty ? size.width : current.width + spacing + size.width
-            if !current.items.isEmpty && neededWidth > maxWidth {
+            if !current.items.isEmpty, neededWidth > maxWidth {
                 rows.append(current)
                 current = Row(items: [RowItem(subview: subview, size: size)], width: size.width, height: size.height)
             } else {
@@ -196,10 +195,10 @@ struct PersistentSplitView<First: View, Second: View>: NSViewControllerRepresent
             self.defaultPosition = defaultPosition
             self.minFirstThickness = minFirstThickness
             self.minSecondThickness = minSecondThickness
-            self.firstHosting = NSHostingController(rootView: firstView)
-            self.secondHosting = NSHostingController(rootView: secondView)
-            self.firstHosting.sizingOptions = []
-            self.secondHosting.sizingOptions = []
+            firstHosting = NSHostingController(rootView: firstView)
+            secondHosting = NSHostingController(rootView: secondView)
+            firstHosting.sizingOptions = []
+            secondHosting.sizingOptions = []
             super.init(nibName: nil, bundle: nil)
 
             let firstItem = NSSplitViewItem(viewController: firstHosting)

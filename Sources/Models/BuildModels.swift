@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 enum BuildStatus: Equatable {
     case idle
@@ -12,34 +12,34 @@ enum BuildStatus: Equatable {
 
     var label: String {
         switch self {
-        case .idle: return "Idle"
-        case .queued: return "Queued"
-        case .building: return "Building..."
-        case .succeeded: return "Complete"
-        case .failed(let code): return "Failed (\(code))"
-        case .stopped: return "Stopped"
-        case .cancelled: return "Cancelled"
+        case .idle: "Idle"
+        case .queued: "Queued"
+        case .building: "Building..."
+        case .succeeded: "Complete"
+        case let .failed(code): "Failed (\(code))"
+        case .stopped: "Stopped"
+        case .cancelled: "Cancelled"
         }
     }
 
     var color: Color {
         switch self {
-        case .idle: return .secondary
-        case .queued: return .orange
-        case .building: return .blue
-        case .succeeded: return .green
-        case .failed: return .red
-        case .stopped: return .yellow
-        case .cancelled: return .secondary
+        case .idle: .secondary
+        case .queued: .orange
+        case .building: .blue
+        case .succeeded: .green
+        case .failed: .red
+        case .stopped: .yellow
+        case .cancelled: .secondary
         }
     }
 
     var isFinished: Bool {
         switch self {
         case .succeeded, .failed, .stopped, .cancelled:
-            return true
+            true
         case .idle, .queued, .building:
-            return false
+            false
         }
     }
 }
@@ -50,8 +50,8 @@ struct BuildQueueItem: Identifiable, Equatable {
     var status: BuildStatus = .queued
     var progress: Double = 0
     var stepLabel: String = ""
-    var duration: TimeInterval? = nil
-    var startDate: Date? = nil
+    var duration: TimeInterval?
+    var startDate: Date?
 }
 
 struct BuildArtifactInfo: Equatable {
@@ -61,8 +61,8 @@ struct BuildArtifactInfo: Equatable {
     let commit: String
     let chain: String?
     let sizeBytes: Int64?
-    var bundleIdentifier: String? = nil
-    var minimumSystemVersion: String? = nil
+    var bundleIdentifier: String?
+    var minimumSystemVersion: String?
 }
 
 enum SourcePackageKind: Int, Comparable, Hashable {
@@ -77,19 +77,19 @@ enum SourcePackageKind: Int, Comparable, Hashable {
 
     var label: String {
         switch self {
-        case .base: return "Base"
-        case .update: return "Update"
-        case .dlc: return "DLC"
-        case .other: return "Source"
+        case .base: "Base"
+        case .update: "Update"
+        case .dlc: "DLC"
+        case .other: "Source"
         }
     }
 
     var color: Color {
         switch self {
-        case .base: return .blue
-        case .update: return .green
-        case .dlc: return .purple
-        case .other: return .secondary
+        case .base: .blue
+        case .update: .green
+        case .dlc: .purple
+        case .other: .secondary
         }
     }
 }
@@ -134,9 +134,9 @@ struct GameEntry: Identifiable {
     var buildInfo: [BuildArtifactInfo] = []
     var builtAppURLs: [URL] = []
     var workFolders: [URL] = []
-    var availableUpdateVersion: String? = nil
-    var lastBuildDuration: TimeInterval? = nil
-    var customBuildScriptURL: URL? = nil
+    var availableUpdateVersion: String?
+    var lastBuildDuration: TimeInterval?
+    var customBuildScriptURL: URL?
     var log: String = ""
 }
 
@@ -148,13 +148,13 @@ enum SidebarFilter: String, CaseIterable {
 }
 
 enum BuildOutputMode: String, CaseIterable {
-    case applications = "applications"
-    case custom = "custom"
+    case applications
+    case custom
 
     var label: String {
         switch self {
-        case .applications: return "Applications"
-        case .custom: return "Custom Folder"
+        case .applications: "Applications"
+        case .custom: "Custom Folder"
         }
     }
 }
@@ -166,17 +166,17 @@ enum PreflightStatus: Equatable, Sendable {
 
     var iconName: String {
         switch self {
-        case .passed: return "checkmark.circle.fill"
-        case .warning: return "exclamationmark.triangle.fill"
-        case .failed: return "xmark.circle.fill"
+        case .passed: "checkmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .failed: "xmark.circle.fill"
         }
     }
 
     var color: Color {
         switch self {
-        case .passed: return .green
-        case .warning: return .orange
-        case .failed: return .red
+        case .passed: .green
+        case .warning: .orange
+        case .failed: .red
         }
     }
 }

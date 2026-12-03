@@ -127,23 +127,23 @@ struct EnvEditorSheet: View {
 }
 
 #if DEBUG
-#Preview("With Title ID") {
-    let manager = BuildManager.previewSample(isBuilding: false)
-    if let game = manager.games.first {
+    #Preview("With Title ID") {
+        let manager = BuildManager.previewSample(isBuilding: false)
+        if let game = manager.games.first {
+            EnvEditorSheet(game: game, manager: manager)
+        }
+    }
+
+    #Preview("Missing Title ID") {
+        let manager = BuildManager(previewGames: [])
+        let game = GameEntry(
+            id: "no-tid",
+            name: "Unknown Game",
+            folderURL: URL(fileURLWithPath: "/tmp/Unknown"),
+            sourcePackages: [],
+            detectedTitleID: nil,
+            hasSwitch2Source: false
+        )
         EnvEditorSheet(game: game, manager: manager)
     }
-}
-
-#Preview("Missing Title ID") {
-    let manager = BuildManager(previewGames: [])
-    let game = GameEntry(
-        id: "no-tid",
-        name: "Unknown Game",
-        folderURL: URL(fileURLWithPath: "/tmp/Unknown"),
-        sourcePackages: [],
-        detectedTitleID: nil,
-        hasSwitch2Source: false
-    )
-    EnvEditorSheet(game: game, manager: manager)
-}
 #endif

@@ -146,12 +146,12 @@ struct OnboardingSetupSheet: View {
 }
 
 #if DEBUG
-#Preview("Onboarding Sheet") {
-    let manager = BuildManager(previewGames: [])
-    manager.preflightChecks = [
-        PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .failed, detail: "Folder not found", isRequired: true),
-        PreflightCheckItem(id: "sources", title: "Game Sources Folder", status: .passed, detail: "/Games/_sources", isRequired: true)
-    ]
-    return OnboardingSetupSheet(manager: manager)
-}
+    #Preview("Onboarding Sheet") {
+        let manager = BuildManager(previewGames: [])
+        manager.preflightChecks = [
+            PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .failed, detail: "Folder not found", isRequired: true),
+            PreflightCheckItem(id: "sources", title: "Game Sources Folder", status: .passed, detail: "/Games/_sources", isRequired: true),
+        ]
+        return OnboardingSetupSheet(manager: manager)
+    }
 #endif

@@ -16,7 +16,7 @@ struct BuildQueueView: View {
                 systemImage: "list.bullet.rectangle",
                 badgeCount: manager.queueItems.isEmpty ? nil : manager.queueItems.count
             ) {
-                if manager.isBuilding && manager.queueItems.count > 0 {
+                if manager.isBuilding, !manager.queueItems.isEmpty {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let totalElapsed = manager.queueStartDate.map { context.date.timeIntervalSince($0) } ?? 0
                         Text("· \(activeCount) remaining · \(manager.formatDuration(totalElapsed))")
@@ -62,7 +62,7 @@ struct BuildQueueView: View {
 
             Divider()
 
-            if !manager.resumableQueueGameIDs.isEmpty && !manager.isBuilding {
+            if !manager.resumableQueueGameIDs.isEmpty, !manager.isBuilding {
                 resumableQueueBanner
                 Divider()
             }
@@ -170,18 +170,18 @@ private struct BuildQueueRow: View {
 
     private var effectiveProgress: Double {
         switch item.status {
-        case .succeeded: return 1.0
-        case .building: return min(max(item.progress, 0.0), 1.0)
-        case .queued, .idle, .failed, .stopped, .cancelled: return item.progress
+        case .succeeded: 1.0
+        case .building: min(max(item.progress, 0.0), 1.0)
+        case .queued, .idle, .failed, .stopped, .cancelled: item.progress
         }
     }
 
     private var progressTint: Color {
         switch item.status {
-        case .succeeded: return .green
-        case .failed: return .red
-        case .cancelled, .stopped: return .secondary
-        case .building, .queued, .idle: return .accentColor
+        case .succeeded: .green
+        case .failed: .red
+        case .cancelled, .stopped: .secondary
+        case .building, .queued, .idle: .accentColor
         }
     }
 
@@ -452,31 +452,31 @@ private struct BuildQueueRow: View {
 }
 
 #if DEBUG
-#Preview("Active Queue") {
-    BuildQueueView(
-        manager: .previewSample(isBuilding: true),
-        showCombinedLog: .constant(false)
-    )
-    .frame(width: 520, height: 280)
-}
+    #Preview("Active Queue") {
+        BuildQueueView(
+            manager: .previewSample(isBuilding: true),
+            showCombinedLog: .constant(false)
+        )
+        .frame(width: 520, height: 280)
+    }
 
-#Preview("Resumable Banner — Dark") {
-    let manager = BuildManager(previewGames: [])
-    manager.resumableQueueGameIDs = ["g1", "g2"]
-    return BuildQueueView(
-        manager: manager,
-        showCombinedLog: .constant(false)
-    )
-    .frame(width: 520, height: 260)
-    .preferredColorScheme(.dark)
-}
+    #Preview("Resumable Banner — Dark") {
+        let manager = BuildManager(previewGames: [])
+        manager.resumableQueueGameIDs = ["g1", "g2"]
+        return BuildQueueView(
+            manager: manager,
+            showCombinedLog: .constant(false)
+        )
+        .frame(width: 520, height: 260)
+        .preferredColorScheme(.dark)
+    }
 
-#Preview("Empty Queue — Large Text") {
-    BuildQueueView(
-        manager: BuildManager(previewGames: []),
-        showCombinedLog: .constant(false)
-    )
-    .frame(width: 460, height: 220)
-    .environment(\.sizeCategory, .accessibilityLarge)
-}
+    #Preview("Empty Queue — Large Text") {
+        BuildQueueView(
+            manager: BuildManager(previewGames: []),
+            showCombinedLog: .constant(false)
+        )
+        .frame(width: 460, height: 220)
+        .environment(\.sizeCategory, .accessibilityLarge)
+    }
 #endif

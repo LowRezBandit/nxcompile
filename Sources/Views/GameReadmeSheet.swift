@@ -58,13 +58,14 @@ enum MarkdownBlockParser {
 
             if index + 1 < lines.count,
                let headers = parseTableRow(trimmed),
-               isTableSeparator(lines[index + 1].trimmingCharacters(in: .whitespaces)) {
+               isTableSeparator(lines[index + 1].trimmingCharacters(in: .whitespaces))
+            {
                 index += 2
                 var rows: [[String]] = []
                 while index < lines.count {
                     let rowTrimmed = lines[index].trimmingCharacters(in: .whitespaces)
                     guard !rowTrimmed.isEmpty, let cells = parseTableRow(rowTrimmed) else { break }
-                    let padded = (0..<headers.count).map { $0 < cells.count ? cells[$0] : "" }
+                    let padded = (0 ..< headers.count).map { $0 < cells.count ? cells[$0] : "" }
                     rows.append(padded)
                     index += 1
                 }
@@ -78,7 +79,9 @@ enum MarkdownBlockParser {
                     let qTrimmed = lines[index].trimmingCharacters(in: .whitespaces)
                     guard qTrimmed.hasPrefix(">") else { break }
                     var content = String(qTrimmed.dropFirst())
-                    if content.hasPrefix(" ") { content = String(content.dropFirst()) }
+                    if content.hasPrefix(" ") {
+                        content = String(content.dropFirst())
+                    }
                     quoteLines.append(content)
                     index += 1
                 }
@@ -89,7 +92,8 @@ enum MarkdownBlockParser {
             if bulletItemText(trimmed) != nil {
                 var items: [String] = []
                 while index < lines.count,
-                      let item = bulletItemText(lines[index].trimmingCharacters(in: .whitespaces)) {
+                      let item = bulletItemText(lines[index].trimmingCharacters(in: .whitespaces))
+                {
                     items.append(item)
                     index += 1
                 }
@@ -100,7 +104,8 @@ enum MarkdownBlockParser {
             if numberedItemText(trimmed) != nil {
                 var items: [String] = []
                 while index < lines.count,
-                      let item = numberedItemText(lines[index].trimmingCharacters(in: .whitespaces)) {
+                      let item = numberedItemText(lines[index].trimmingCharacters(in: .whitespaces))
+                {
                     items.append(item)
                     index += 1
                 }
@@ -120,7 +125,8 @@ enum MarkdownBlockParser {
                     || numberedItemText(pTrimmed) != nil
                     || (index + 1 < lines.count
                         && parseTableRow(pTrimmed) != nil
-                        && isTableSeparator(lines[index + 1].trimmingCharacters(in: .whitespaces))) {
+                        && isTableSeparator(lines[index + 1].trimmingCharacters(in: .whitespaces)))
+                {
                     break
                 }
                 paragraphLines.append(pTrimmed)
@@ -135,9 +141,13 @@ enum MarkdownBlockParser {
     private static func parseHeading(_ line: String) -> MarkdownBlock? {
         var hashes = 0
         for ch in line {
-            if ch == "#" { hashes += 1 } else { break }
+            if ch == "#" {
+                hashes += 1
+            } else {
+                break
+            }
         }
-        guard (1...4).contains(hashes) else { return nil }
+        guard (1 ... 4).contains(hashes) else { return nil }
         let remainder = line.dropFirst(hashes)
         guard remainder.first == " " else { return nil }
         let title = remainder.trimmingCharacters(in: .whitespaces)
@@ -170,8 +180,12 @@ enum MarkdownBlockParser {
     private static func parseTableRow(_ line: String) -> [String]? {
         guard line.contains("|") else { return nil }
         var body = line
-        if body.hasPrefix("|") { body.removeFirst() }
-        if body.hasSuffix("|") { body.removeLast() }
+        if body.hasPrefix("|") {
+            body.removeFirst()
+        }
+        if body.hasSuffix("|") {
+            body.removeLast()
+        }
         let cells = body
             .components(separatedBy: "|")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -339,7 +353,7 @@ private struct MarkdownDocumentView: View {
     let blocks: [MarkdownBlock]
 
     init(markdown: String) {
-        self.blocks = MarkdownBlockParser.parse(markdown)
+        blocks = MarkdownBlockParser.parse(markdown)
     }
 
     var body: some View {
@@ -355,11 +369,11 @@ private struct MarkdownDocumentView: View {
     @ViewBuilder
     private func blockView(_ block: MarkdownBlock) -> some View {
         switch block {
-        case .heading(let level, let text):
+        case let .heading(level, text):
             inlineText(text)
                 .font(headingFont(for: level))
                 .padding(.top, level == 1 ? DesignSpacing.xs : DesignSpacing.sm)
-        case .codeBlock(let language, let code):
+        case let .codeBlock(language, code):
             VStack(alignment: .leading, spacing: DesignSpacing.xs) {
                 if let language {
                     Text(language)
@@ -375,7 +389,7 @@ private struct MarkdownDocumentView: View {
             .padding(DesignSpacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: 6))
-        case .bulletList(let items):
+        case let .bulletList(items):
             VStack(alignment: .leading, spacing: DesignSpacing.xs) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.sm) {
@@ -386,7 +400,7 @@ private struct MarkdownDocumentView: View {
                     }
                 }
             }
-        case .numberedList(let items):
+        case let .numberedList(items):
             VStack(alignment: .leading, spacing: DesignSpacing.xs) {
                 ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
                     HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.sm) {
@@ -398,7 +412,7 @@ private struct MarkdownDocumentView: View {
                     }
                 }
             }
-        case .blockquote(let text):
+        case let .blockquote(text):
             HStack(spacing: DesignSpacing.sm) {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color.accentColor.opacity(0.6))
@@ -408,12 +422,12 @@ private struct MarkdownDocumentView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 2)
-        case .table(let headers, let rows):
+        case let .table(headers, rows):
             markdownTable(headers: headers, rows: rows)
         case .divider:
             Divider()
                 .padding(.vertical, DesignSpacing.xs)
-        case .paragraph(let text):
+        case let .paragraph(text):
             inlineText(text)
                 .font(.body)
         }
@@ -421,10 +435,10 @@ private struct MarkdownDocumentView: View {
 
     private func headingFont(for level: Int) -> Font {
         switch level {
-        case 1: return .title2.weight(.bold)
-        case 2: return .title3.weight(.semibold)
-        case 3: return .headline
-        default: return .subheadline.weight(.semibold)
+        case 1: .title2.weight(.bold)
+        case 2: .title3.weight(.semibold)
+        case 3: .headline
+        default: .subheadline.weight(.semibold)
         }
     }
 
@@ -482,33 +496,33 @@ private struct MarkdownDocumentView: View {
 }
 
 #if DEBUG
-#Preview("Markdown Document") {
-    ScrollView {
-        MarkdownDocumentView(markdown: """
-        # Super Mario Odyssey
+    #Preview("Markdown Document") {
+        ScrollView {
+            MarkdownDocumentView(markdown: """
+            # Super Mario Odyssey
 
-        Tested on **macOS** with `nxnative`.
+            Tested on **macOS** with `nxnative`.
 
-        ## Known Issues
-        - Disable vsync if frame pacing stutters
-        - Requires `env.txt` override for docked mode
+            ## Known Issues
+            - Disable vsync if frame pacing stutters
+            - Requires `env.txt` override for docked mode
 
-        > Note: Use a clean Base + Update dump.
+            > Note: Use a clean Base + Update dump.
 
-        ```ini
-        NXNATIVE_DOCKED=1
-        ```
-        """)
-        .padding(16)
+            ```ini
+            NXNATIVE_DOCKED=1
+            ```
+            """)
+            .padding(16)
+        }
+        .frame(width: 560, height: 360)
     }
-    .frame(width: 560, height: 360)
-}
 
-#Preview("Missing README — Dark") {
-    let manager = BuildManager(previewGames: [])
-    if let sample = BuildManager.previewSample().games.first {
-        GameReadmeSheet(game: sample, manager: manager)
-            .preferredColorScheme(.dark)
+    #Preview("Missing README — Dark") {
+        let manager = BuildManager(previewGames: [])
+        if let sample = BuildManager.previewSample().games.first {
+            GameReadmeSheet(game: sample, manager: manager)
+                .preferredColorScheme(.dark)
+        }
     }
-}
 #endif

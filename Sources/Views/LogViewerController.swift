@@ -1,7 +1,7 @@
-import SwiftUI
 import AppKit
 import Observation
 import OSLog
+import SwiftUI
 import UniformTypeIdentifiers
 
 enum LogFormatter {
@@ -58,7 +58,7 @@ enum LogFormatter {
 
     static func stripANSI(_ text: String) -> String {
         guard let regex = anyANSIRegex else { return text }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let range = NSRange(text.startIndex ..< text.endIndex, in: text)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
     }
 
@@ -131,17 +131,16 @@ enum LogFormatter {
     ) {
         guard !segment.isEmpty else { return }
         let baseColor = state.foreground ?? NSColor.labelColor
-        let fgColor: NSColor
-        if state.isDim {
-            fgColor = state.foreground != nil ? baseColor.withAlphaComponent(0.72) : NSColor.secondaryLabelColor
+        let fgColor: NSColor = if state.isDim {
+            state.foreground != nil ? baseColor.withAlphaComponent(0.72) : NSColor.secondaryLabelColor
         } else {
-            fgColor = baseColor
+            baseColor
         }
 
         var attrs: [NSAttributedString.Key: Any] = [
             .font: state.isBold ? boldFont : regularFont,
             .foregroundColor: fgColor,
-            .paragraphStyle: paragraphStyle
+            .paragraphStyle: paragraphStyle,
         ]
         if let bg = state.background {
             attrs[.backgroundColor] = bg
@@ -226,7 +225,7 @@ enum LogFormatter {
             for match in regex.matches(in: plain, range: fullRange) {
                 attributed.addAttributes([
                     .foregroundColor: NSColor.controlAccentColor,
-                    .font: boldFont
+                    .font: boldFont,
                 ], range: match.range)
             }
         }
@@ -235,7 +234,7 @@ enum LogFormatter {
             for match in regex.matches(in: plain, range: fullRange) {
                 attributed.addAttributes([
                     .foregroundColor: NSColor.systemGreen,
-                    .font: boldFont
+                    .font: boldFont,
                 ], range: match.range)
             }
         }
@@ -250,7 +249,7 @@ enum LogFormatter {
             for match in regex.matches(in: plain, range: fullRange) {
                 attributed.addAttributes([
                     .foregroundColor: NSColor.systemOrange,
-                    .backgroundColor: NSColor.systemOrange.withAlphaComponent(0.08)
+                    .backgroundColor: NSColor.systemOrange.withAlphaComponent(0.08),
                 ], range: match.range)
             }
         }
@@ -259,7 +258,7 @@ enum LogFormatter {
             for match in regex.matches(in: plain, range: fullRange) {
                 attributed.addAttributes([
                     .foregroundColor: NSColor.systemRed,
-                    .backgroundColor: NSColor.systemRed.withAlphaComponent(0.10)
+                    .backgroundColor: NSColor.systemRed.withAlphaComponent(0.10),
                 ], range: match.range)
             }
         }
@@ -269,7 +268,7 @@ enum LogFormatter {
                 attributed.addAttributes([
                     .foregroundColor: NSColor.systemGreen,
                     .font: boldFont,
-                    .backgroundColor: NSColor.systemGreen.withAlphaComponent(0.08)
+                    .backgroundColor: NSColor.systemGreen.withAlphaComponent(0.08),
                 ], range: match.range)
             }
         }
@@ -278,20 +277,19 @@ enum LogFormatter {
             let nsPlain = plain as NSString
             for match in regex.matches(in: plain, range: fullRange) {
                 let lineText = nsPlain.substring(with: match.range)
-                let tint: NSColor
-                if lineText.contains("Finished") && lineText.contains("exit 0") {
-                    tint = NSColor.systemGreen
+                let tint = if lineText.contains("Finished"), lineText.contains("exit 0") {
+                    NSColor.systemGreen
                 } else if lineText.contains("Failed") {
-                    tint = NSColor.systemRed
+                    NSColor.systemRed
                 } else if lineText.contains("Cancelled") {
-                    tint = NSColor.systemOrange
+                    NSColor.systemOrange
                 } else {
-                    tint = NSColor.controlAccentColor
+                    NSColor.controlAccentColor
                 }
                 attributed.addAttributes([
                     .font: boldFont,
                     .foregroundColor: tint,
-                    .backgroundColor: tint.withAlphaComponent(0.10)
+                    .backgroundColor: tint.withAlphaComponent(0.10),
                 ], range: match.range)
             }
         }
@@ -309,9 +307,11 @@ final class LogViewerController {
             }
         }
     }
+
     var searchQuery = "" {
         didSet { updateMatches(jumpToFirst: true) }
     }
+
     var matchRanges: [NSRange] = []
     var currentMatchIndex = 0
 
@@ -331,7 +331,9 @@ final class LogViewerController {
         while searchStart < content.length {
             let searchRange = NSRange(location: searchStart, length: content.length - searchStart)
             let found = content.range(of: searchQuery, options: [.caseInsensitive], range: searchRange)
-            if found.location == NSNotFound { break }
+            if found.location == NSNotFound {
+                break
+            }
             ranges.append(found)
             searchStart = found.location + max(found.length, 1)
         }
@@ -400,7 +402,7 @@ final class LogViewerController {
 
         let firstRange = NSRange(location: startLocation, length: content.length - startLocation)
         var match = regex.firstMatch(in: textView.string, range: firstRange)
-        if match == nil && startLocation > 0 {
+        if match == nil, startLocation > 0 {
             let wrapRange = NSRange(location: 0, length: content.length)
             match = regex.firstMatch(in: textView.string, range: wrapRange)
         }

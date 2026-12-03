@@ -178,7 +178,6 @@ struct GameHeaderCard: View {
         }
     }
 
-    @ViewBuilder
     private func gameIconView(size: CGFloat, cornerRadius: CGFloat, symbolSize: CGFloat) -> some View {
         Button {
             openIconPicker()
@@ -206,7 +205,7 @@ struct GameHeaderCard: View {
                         )
                 }
 
-                if isHoveringIcon && game.iconImage != nil {
+                if isHoveringIcon, game.iconImage != nil {
                     Label("Replace Icon", systemImage: "photo")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.white)
@@ -578,7 +577,7 @@ struct GameHeaderCard: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .help("Cancel the active build for \(manager.effectiveAppName(for: game))")
-            } else if manager.isBuilding && game.status == .queued {
+            } else if manager.isBuilding, game.status == .queued {
                 Button {
                     manager.buildSingle(game.id)
                 } label: {
@@ -738,7 +737,7 @@ private struct GameTechnicalDetailsPopover: View {
         }
     }
 
-    private func detailSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func detailSection(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: DesignSpacing.xs) {
             Text(title)
                 .font(.caption.weight(.semibold))
@@ -852,7 +851,8 @@ private struct GameTechnicalDetailsPopover: View {
             for name in sourceFilenames {
                 let fileURL = folderURL.appendingPathComponent(name)
                 if let attrs = try? fm.attributesOfItem(atPath: fileURL.path),
-                   let fileSize = attrs[.size] as? Int64 {
+                   let fileSize = attrs[.size] as? Int64
+                {
                     srcSum += fileSize
                 }
             }
@@ -866,25 +866,25 @@ private struct GameTechnicalDetailsPopover: View {
 }
 
 #if DEBUG
-#Preview("Switch 1 Game Card") {
-    let manager = BuildManager.previewSample(isBuilding: true)
-    if let game = manager.games.first {
-        GameHeaderCard(game: game, manager: manager)
-            .frame(width: 760)
+    #Preview("Switch 1 Game Card") {
+        let manager = BuildManager.previewSample(isBuilding: true)
+        if let game = manager.games.first {
+            GameHeaderCard(game: game, manager: manager)
+                .frame(width: 760)
+        }
     }
-}
 
-#Preview("Switch 2 Long Title — Dark") {
-    let manager = BuildManager.previewSample(isBuilding: false)
-    if manager.games.count > 1 {
-        GameHeaderCard(game: manager.games[1], manager: manager)
+    #Preview("Switch 2 Long Title — Dark") {
+        let manager = BuildManager.previewSample(isBuilding: false)
+        if manager.games.count > 1 {
+            GameHeaderCard(game: manager.games[1], manager: manager)
+                .frame(width: 680)
+                .preferredColorScheme(.dark)
+        }
+    }
+
+    #Preview("Empty Header State") {
+        GameHeaderEmptyState()
             .frame(width: 680)
-            .preferredColorScheme(.dark)
     }
-}
-
-#Preview("Empty Header State") {
-    GameHeaderEmptyState()
-        .frame(width: 680)
-}
 #endif

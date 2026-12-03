@@ -113,28 +113,28 @@ struct CustomBuildScriptEditorSheet: View {
 }
 
 #if DEBUG
-#Preview("Existing build.sh") {
-    let manager = BuildManager.previewSample(isBuilding: false)
-    let game = GameEntry(
-        id: "custom-preview",
-        name: "Custom Game",
-        folderURL: URL(fileURLWithPath: "/tmp/CustomGame"),
-        sourcePackages: [],
-        hasSwitch2Source: false,
-        customBuildScriptURL: URL(fileURLWithPath: "/tmp/CustomGame/build.sh")
-    )
-    CustomBuildScriptEditorSheet(game: game, manager: manager)
-}
+    #Preview("Existing build.sh") {
+        let manager = BuildManager.previewSample(isBuilding: false)
+        let game = GameEntry(
+            id: "custom-preview",
+            name: "Custom Game",
+            folderURL: URL(fileURLWithPath: "/tmp/CustomGame"),
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: URL(fileURLWithPath: "/tmp/CustomGame/build.sh")
+        )
+        CustomBuildScriptEditorSheet(game: game, manager: manager)
+    }
 
-#Preview("New build.sh") {
-    let manager = BuildManager(previewGames: [])
-    let game = GameEntry(
-        id: "new-script-preview",
-        name: "Standard Game",
-        folderURL: URL(fileURLWithPath: "/tmp/StandardGame"),
-        sourcePackages: [],
-        hasSwitch2Source: false
-    )
-    CustomBuildScriptEditorSheet(game: game, manager: manager)
-}
+    #Preview("New build.sh") {
+        let manager = BuildManager(previewGames: [])
+        let game = GameEntry(
+            id: "new-script-preview",
+            name: "Standard Game",
+            folderURL: URL(fileURLWithPath: "/tmp/StandardGame"),
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        CustomBuildScriptEditorSheet(game: game, manager: manager)
+    }
 #endif

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
-import Testing
 @testable import nxCompile
+import Testing
 
 @Suite("BuildManager Log & Progress Parsing")
 struct BuildManagerLogTests {
@@ -35,7 +35,7 @@ struct BuildManagerQueueTests {
         manager.games = [
             GameEntry(id: "g1", name: "Game One", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: true),
             GameEntry(id: "g2", name: "Game Two", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: true),
-            GameEntry(id: "g3", name: "Game Three", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: false)
+            GameEntry(id: "g3", name: "Game Three", folderURL: folder, iconImage: nil, iconURL: nil, sourcePackages: [], detectedTitleID: nil, hasSwitch2Source: false, isSelected: false),
         ]
         return manager
     }
@@ -233,7 +233,7 @@ struct MultiGamePackageTests {
                 modTime: 1,
                 contents: [
                     PackageContentRecord(kind: "Application", titleID: tid1, version: 0),
-                    PackageContentRecord(kind: "Application", titleID: tid2, version: 0)
+                    PackageContentRecord(kind: "Application", titleID: tid2, version: 0),
                 ]
             ),
             upd1NSP.path: CachedPackageMetadata(
@@ -245,13 +245,13 @@ struct MultiGamePackageTests {
                 fileSize: 50,
                 modTime: 1,
                 contents: [PackageContentRecord(kind: "Patch", titleID: "0100222222220800", version: 65536)]
-            )
+            ),
         ]
 
         let packages = [
             SourcePackageInfo(id: "GalaxyCombo.nsp", kinds: [.base], displayName: "GalaxyCombo", version: nil, rawFilename: "GalaxyCombo.nsp", titleID: tid1),
             SourcePackageInfo(id: "Galaxy1_Update.nsp", kinds: [.update], displayName: "Galaxy1_Update", version: "v1.0.1", rawFilename: "Galaxy1_Update.nsp", titleID: "0100111111110800"),
-            SourcePackageInfo(id: "Galaxy2_Update.nsp", kinds: [.update], displayName: "Galaxy2_Update", version: "v1.0.1", rawFilename: "Galaxy2_Update.nsp", titleID: "0100222222220800")
+            SourcePackageInfo(id: "Galaxy2_Update.nsp", kinds: [.update], displayName: "Galaxy2_Update", version: "v1.0.1", rawFilename: "Galaxy2_Update.nsp", titleID: "0100222222220800"),
         ]
 
         let folderName = folder.lastPathComponent
@@ -262,7 +262,7 @@ struct MultiGamePackageTests {
             gamesRootURL: folder,
             appNameOverrides: [
                 "\(folderName)::\(tid1)": "Super Mario Galaxy",
-                "\(folderName)::\(tid2)": "Super Mario Galaxy 2"
+                "\(folderName)::\(tid2)": "Super Mario Galaxy 2",
             ]
         )
 

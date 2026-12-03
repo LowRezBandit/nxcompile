@@ -57,7 +57,11 @@ struct ContentView: View {
             "Delete build folders?",
             isPresented: Binding(
                 get: { manager.pendingCleanFoldersGame != nil },
-                set: { if !$0 { manager.pendingCleanFoldersGame = nil } }
+                set: {
+                    if !$0 {
+                        manager.pendingCleanFoldersGame = nil
+                    }
+                }
             ),
             titleVisibility: .visible
         ) {
@@ -72,7 +76,7 @@ struct ContentView: View {
             }
         } message: {
             if let game = manager.pendingCleanFoldersGame {
-                let names = game.workFolders.map { $0.lastPathComponent }.joined(separator: ", ")
+                let names = game.workFolders.map(\.lastPathComponent).joined(separator: ", ")
                 Text("This will permanently delete \(names) in \(game.name) to free disk space. They will be recreated on the next build.")
             }
         }
@@ -80,7 +84,11 @@ struct ContentView: View {
             "Move built .app to Trash?",
             isPresented: Binding(
                 get: { manager.pendingCleanBuiltAppGame != nil },
-                set: { if !$0 { manager.pendingCleanBuiltAppGame = nil } }
+                set: {
+                    if !$0 {
+                        manager.pendingCleanBuiltAppGame = nil
+                    }
+                }
             ),
             titleVisibility: .visible
         ) {
@@ -95,7 +103,7 @@ struct ContentView: View {
             }
         } message: {
             if let game = manager.pendingCleanBuiltAppGame {
-                let names = game.builtAppURLs.map { $0.lastPathComponent }.joined(separator: ", ")
+                let names = game.builtAppURLs.map(\.lastPathComponent).joined(separator: ", ")
                 Text("This will move \(names) to the Trash. Source files in _sources will not be affected.")
             }
         }
@@ -112,12 +120,12 @@ struct ContentView: View {
 }
 
 #if DEBUG
-#Preview("Populated — Active Build") {
-    ContentView(manager: .previewSample(isBuilding: true))
-}
+    #Preview("Populated — Active Build") {
+        ContentView(manager: .previewSample(isBuilding: true))
+    }
 
-#Preview("Empty State — Dark Mode") {
-    ContentView(manager: BuildManager(previewGames: []))
-        .preferredColorScheme(.dark)
-}
+    #Preview("Empty State — Dark Mode") {
+        ContentView(manager: BuildManager(previewGames: []))
+            .preferredColorScheme(.dark)
+    }
 #endif

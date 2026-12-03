@@ -1,12 +1,12 @@
 import AppKit
 import Foundation
-import Testing
 @testable import nxCompile
+import Testing
 
 @Suite("LogFormatter")
 struct LogFormatterTests {
     @Test("attributedString parses ANSI SGR colors and strips escape sequences")
-    func ansiParsingAndStripping() throws {
+    func ansiParsingAndStripping() {
         let raw = "\u{1B}[1;32mSuccess\u{1B}[0m plain \u{1B}[31mFail\u{1B}[0m"
         let result = LogFormatter.attributedString(for: raw, fontSize: 12)
         #expect(result.attributed.string == "Success plain Fail")
@@ -19,7 +19,7 @@ struct LogFormatterTests {
     }
 
     @Test("attributedString highlights semantic banners, warnings, and errors")
-    func semanticHighlighting() throws {
+    func semanticHighlighting() {
         let raw = """
         === [#2] Building Demo ===
         === Finished Demo (exit 0) in 4s ===
@@ -45,7 +45,7 @@ struct LogFormatterTests {
     }
 
     @Test("countIssues and filterIssueLines match errors and warnings while preserving ANSI")
-    func issueFilteringAndCounting() throws {
+    func issueFilteringAndCounting() {
         let raw = """
         [1/3] Starting
         \u{1B}[33mmain.c: warning: implicit conversion\u{1B}[0m
@@ -62,7 +62,7 @@ struct LogFormatterTests {
 
     @Test("stripNonSGRANSI preserves color codes while removing cursor control sequences")
     @MainActor
-    func stripNonSGR() throws {
+    func stripNonSGR() {
         let manager = BuildManager(previewGames: [])
         let raw = "\u{1B}[2K\u{1B}[32mOK\u{1B}[0m\u{1B}]0;Title\u{07}"
         let cleaned = manager.stripNonSGRANSI(raw)

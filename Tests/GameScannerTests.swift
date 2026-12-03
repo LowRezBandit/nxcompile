@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
-import Testing
 @testable import nxCompile
+import Testing
 
 @Suite("GameScanner Package Parsing")
 struct GameScannerParsingTests {
@@ -20,8 +20,8 @@ struct GameScannerParsingTests {
         #expect(GameScanner.extractPackageVersion(from: "Game [v65536].nsp", kinds: [.update]) == "v65536")
         #expect(GameScanner.extractPackageVersion(from: "Game [v0].nsp", kinds: [.base]) == nil)
         #expect(GameScanner.extractPackageVersion(from: "Game [Update v1.2.3][v131072].nsp", kinds: [.update]) == "v1.2.3")
-        #expect(GameScanner.extractPackageVersion(from: "Game [1.4.0].nsp", kinds: [.update], headerVersion: 262144) == "v1.4.0")
-        #expect(GameScanner.extractPackageVersion(from: "Diablo II Resurrected [0100726014352800][v2293760](1.0.35).nsp", kinds: [.update], headerVersion: 2293760) == "v1.0.35")
+        #expect(GameScanner.extractPackageVersion(from: "Game [1.4.0].nsp", kinds: [.update], headerVersion: 262_144) == "v1.4.0")
+        #expect(GameScanner.extractPackageVersion(from: "Diablo II Resurrected [0100726014352800][v2293760](1.0.35).nsp", kinds: [.update], headerVersion: 2_293_760) == "v1.0.35")
     }
 
     @Test("cleanPackageName and extractDLCDescriptor strip tags cleanly")
@@ -59,7 +59,7 @@ struct GameScannerVersionTests {
                 commit: "abc123",
                 chain: nil,
                 sizeBytes: nil
-            )
+            ),
         ]
         let packages = [
             SourcePackageInfo(
@@ -69,7 +69,7 @@ struct GameScannerVersionTests {
                 version: "v131072 · v1.2.0",
                 rawFilename: "TestGame [Update v1.2.0][v131072].nsp",
                 titleID: nil
-            )
+            ),
         ]
         let folder = URL(fileURLWithPath: "/tmp")
         #expect(GameScanner.availableUpdateVersion(for: built, sourcePackages: packages, folderURL: folder) == "v1.2.0")
@@ -198,7 +198,7 @@ struct IconDiscoveryTests {
             sourcePackages: [
                 SourcePackageInfo(id: "dlc2", kinds: [.dlc], displayName: "DLC 2", version: nil, rawFilename: "dlc2.nsp", titleID: nil),
                 SourcePackageInfo(id: "base", kinds: [.base, .update], displayName: "Base+Upd", version: "1.1.0", rawFilename: "base.nsp", titleID: nil),
-                SourcePackageInfo(id: "dlc1", kinds: [.dlc], displayName: "DLC 1", version: nil, rawFilename: "dlc1.nsp", titleID: nil)
+                SourcePackageInfo(id: "dlc1", kinds: [.dlc], displayName: "DLC 1", version: nil, rawFilename: "dlc1.nsp", titleID: nil),
             ],
             detectedTitleID: "0100111111110000",
             hasSwitch2Source: false
@@ -255,7 +255,7 @@ struct IconDiscoveryTests {
             .bulletList(items: ["Item A", "Item B"]),
             .numberedList(items: ["First", "Second"]),
             .blockquote(text: "Caution"),
-            .codeBlock(language: "sh", code: "echo hi")
+            .codeBlock(language: "sh", code: "echo hi"),
         ])
     }
 
@@ -273,9 +273,9 @@ struct IconDiscoveryTests {
                 headers: ["Key", "Value"],
                 rows: [
                     ["`FOO`", "**Bar**"],
-                    ["`BAZ`", "1"]
+                    ["`BAZ`", "1"],
                 ]
-            )
+            ),
         ])
     }
 
@@ -294,7 +294,7 @@ struct IconDiscoveryTests {
             "CFBundleIdentifier": "com.nxnative.testgame",
             "LSMinimumSystemVersion": "14.0",
             "DMCommit": "abc1234",
-            "DMChain": "llvm-18"
+            "DMChain": "llvm-18",
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try data.write(to: contentsDir.appendingPathComponent("Info.plist"))
@@ -382,7 +382,7 @@ struct IconDiscoveryTests {
         defer { try? fm.removeItem(at: gameFolder) }
 
         let found = GameScanner.buildWorkFolders(in: gameFolder)
-        let paths = Set(found.map { $0.standardizedFileURL.path })
+        let paths = Set(found.map(\.standardizedFileURL.path))
         #expect(paths.contains(buildDir.standardizedFileURL.path))
         #expect(paths.contains(keyFile.standardizedFileURL.path))
         #expect(!paths.contains(keyDir.standardizedFileURL.path))

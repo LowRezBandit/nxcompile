@@ -4,17 +4,17 @@ import PackageDescription
 let package = Package(
     name: "nxCompile",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14),
     ],
     products: [
-        .executable(name: "nxCompile", targets: ["nxCompile"])
+        .executable(name: "nxCompile", targets: ["nxCompile"]),
     ],
     targets: [
         .executableTarget(
             name: "nxCompile",
             path: "Sources",
             swiftSettings: [
-                .swiftLanguageMode(.v5)
+                .swiftLanguageMode(.v5),
             ]
         ),
         .testTarget(
@@ -22,8 +22,8 @@ let package = Package(
             dependencies: ["nxCompile"],
             path: "Tests",
             swiftSettings: [
-                .swiftLanguageMode(.v5)
+                .swiftLanguageMode(.v5),
             ]
-        )
+        ),
     ]
 )

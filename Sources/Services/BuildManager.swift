@@ -1,14 +1,14 @@
-import SwiftUI
 import AppKit
 import Observation
 import OSLog
+import SwiftUI
 import UniformTypeIdentifiers
 import UserNotifications
 
 @MainActor
 @Observable
 final class BuildManager {
-    nonisolated private static let logger = Logger(subsystem: "com.nxcompile.app", category: "BuildManager")
+    private nonisolated static let logger = Logger(subsystem: "com.nxcompile.app", category: "BuildManager")
     var games: [GameEntry] = []
     var isLoadingGames: Bool = false
     var selectedGameID: String? {
@@ -19,12 +19,14 @@ final class BuildManager {
             }
         }
     }
+
     var isBuilding: Bool = false
     var queueItems: [BuildQueueItem] = [] {
         didSet {
             syncPendingQueueDefaults()
         }
     }
+
     var resumableQueueGameIDs: [String] = []
     private var pendingRestoreQueueIDs: [String] = []
     private var lastSavedPendingQueueIDs: [String] = []
@@ -78,21 +80,27 @@ final class BuildManager {
     var outputMode: BuildOutputMode {
         didSet {
             UserDefaults.standard.set(outputMode.rawValue, forKey: DefaultsKey.outputMode)
-            if !isBuilding { loadGames() }
+            if !isBuilding {
+                loadGames()
+            }
         }
     }
 
     var customGamesRootPath: String {
         didSet {
             UserDefaults.standard.set(customGamesRootPath, forKey: DefaultsKey.gamesRootPath)
-            if !isBuilding && outputMode == .custom { loadGames() }
+            if !isBuilding, outputMode == .custom {
+                loadGames()
+            }
         }
     }
 
     var sourcesPath: String {
         didSet {
             UserDefaults.standard.set(sourcesPath, forKey: DefaultsKey.sourcesPath)
-            if !isBuilding { loadGames() }
+            if !isBuilding {
+                loadGames()
+            }
         }
     }
 
@@ -192,31 +200,33 @@ final class BuildManager {
         let defaults = UserDefaults.standard
         let savedCustomPath = defaults.string(forKey: DefaultsKey.gamesRootPath)
         if let rawMode = defaults.string(forKey: DefaultsKey.outputMode),
-           let mode = BuildOutputMode(rawValue: rawMode) {
-            self.outputMode = mode
-            self.customGamesRootPath = savedCustomPath ?? Self.defaultCustomGamesRootPath
+           let mode = BuildOutputMode(rawValue: rawMode)
+        {
+            outputMode = mode
+            customGamesRootPath = savedCustomPath ?? Self.defaultCustomGamesRootPath
         } else if let savedCustomPath,
                   !savedCustomPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  URL(fileURLWithPath: savedCustomPath).standardizedFileURL.path != Self.defaultGamesRootPath {
-            self.outputMode = .custom
-            self.customGamesRootPath = savedCustomPath
+                  URL(fileURLWithPath: savedCustomPath).standardizedFileURL.path != Self.defaultGamesRootPath
+        {
+            outputMode = .custom
+            customGamesRootPath = savedCustomPath
         } else {
-            self.outputMode = .applications
-            self.customGamesRootPath = savedCustomPath ?? Self.defaultCustomGamesRootPath
+            outputMode = .applications
+            customGamesRootPath = savedCustomPath ?? Self.defaultCustomGamesRootPath
         }
-        self.sourcesPath = defaults.string(forKey: DefaultsKey.sourcesPath) ?? Self.defaultSourcesPath
-        self.extraPath = defaults.string(forKey: DefaultsKey.extraPath) ?? Self.defaultExtraPath
-        self.nxnativeRepoPath = defaults.string(forKey: DefaultsKey.nxnativeRepoPath) ?? Self.defaultNXNativeRepoPath
-        self.prodKeysPath = defaults.string(forKey: DefaultsKey.prodKeysPath) ?? Self.defaultProdKeysPath
-        self.titleIDOverrides = (defaults.dictionary(forKey: DefaultsKey.titleIDOverrides) as? [String: String]) ?? [:]
-        self.appNameOverrides = (defaults.dictionary(forKey: DefaultsKey.appNameOverrides) as? [String: String]) ?? [:]
-        self.selectedGameID = defaults.string(forKey: DefaultsKey.lastSelectedGameID)
+        sourcesPath = defaults.string(forKey: DefaultsKey.sourcesPath) ?? Self.defaultSourcesPath
+        extraPath = defaults.string(forKey: DefaultsKey.extraPath) ?? Self.defaultExtraPath
+        nxnativeRepoPath = defaults.string(forKey: DefaultsKey.nxnativeRepoPath) ?? Self.defaultNXNativeRepoPath
+        prodKeysPath = defaults.string(forKey: DefaultsKey.prodKeysPath) ?? Self.defaultProdKeysPath
+        titleIDOverrides = (defaults.dictionary(forKey: DefaultsKey.titleIDOverrides) as? [String: String]) ?? [:]
+        appNameOverrides = (defaults.dictionary(forKey: DefaultsKey.appNameOverrides) as? [String: String]) ?? [:]
+        selectedGameID = defaults.string(forKey: DefaultsKey.lastSelectedGameID)
         let savedPending = defaults.stringArray(forKey: DefaultsKey.pendingQueueGameIDs) ?? []
-        self.pendingRestoreQueueIDs = savedPending
-        self.lastSavedPendingQueueIDs = savedPending
-        self.showOnboardingSheet = PreflightChecker.needsOnboarding(
-            sourcesPath: self.sourcesPath,
-            nxnativeRepoPath: self.nxnativeRepoPath
+        pendingRestoreQueueIDs = savedPending
+        lastSavedPendingQueueIDs = savedPending
+        showOnboardingSheet = PreflightChecker.needsOnboarding(
+            sourcesPath: sourcesPath,
+            nxnativeRepoPath: nxnativeRepoPath
         )
         loadMetadataCache()
         loadGames()
@@ -224,111 +234,111 @@ final class BuildManager {
     }
 
     #if DEBUG
-    init(
-        previewGames: [GameEntry] = [],
-        previewQueue: [BuildQueueItem] = [],
-        isBuilding: Bool = false,
-        selectedGameID: String? = nil
-    ) {
-        self.outputMode = .applications
-        self.customGamesRootPath = Self.defaultCustomGamesRootPath
-        self.sourcesPath = Self.defaultSourcesPath
-        self.extraPath = Self.defaultExtraPath
-        self.nxnativeRepoPath = Self.defaultNXNativeRepoPath
-        self.prodKeysPath = Self.defaultProdKeysPath
-        self.titleIDOverrides = [:]
-        self.appNameOverrides = [:]
-        self.games = previewGames
-        self.queueItems = previewQueue
-        self.isBuilding = isBuilding
-        self.selectedGameID = selectedGameID
-        self.inspectedLogGameID = selectedGameID
-        if isBuilding {
-            self.currentBuildName = previewQueue.first(where: { $0.status == .building })?.gameName ?? previewGames.first?.name ?? ""
-            self.currentBuildStartDate = Date().addingTimeInterval(-42)
-            self.queueStartDate = Date().addingTimeInterval(-95)
-            self.currentStepLabel = "Translating Shader Cache"
-            self.totalCount = max(previewQueue.count, 1)
-            self.completedCount = previewQueue.filter { $0.status == .succeeded }.count
+        init(
+            previewGames: [GameEntry] = [],
+            previewQueue: [BuildQueueItem] = [],
+            isBuilding: Bool = false,
+            selectedGameID: String? = nil
+        ) {
+            outputMode = .applications
+            customGamesRootPath = Self.defaultCustomGamesRootPath
+            sourcesPath = Self.defaultSourcesPath
+            extraPath = Self.defaultExtraPath
+            nxnativeRepoPath = Self.defaultNXNativeRepoPath
+            prodKeysPath = Self.defaultProdKeysPath
+            titleIDOverrides = [:]
+            appNameOverrides = [:]
+            games = previewGames
+            queueItems = previewQueue
+            self.isBuilding = isBuilding
+            self.selectedGameID = selectedGameID
+            inspectedLogGameID = selectedGameID
+            if isBuilding {
+                currentBuildName = previewQueue.first(where: { $0.status == .building })?.gameName ?? previewGames.first?.name ?? ""
+                currentBuildStartDate = Date().addingTimeInterval(-42)
+                queueStartDate = Date().addingTimeInterval(-95)
+                currentStepLabel = "Translating Shader Cache"
+                totalCount = max(previewQueue.count, 1)
+                completedCount = previewQueue.filter { $0.status == .succeeded }.count
+            }
         }
-    }
 
-    static func previewSample(isBuilding: Bool = true) -> BuildManager {
-        let game1 = GameEntry(
-            id: "0100726014352000",
-            name: "Diablo II Resurrected",
-            folderURL: URL(fileURLWithPath: "/tmp/Diablo II Resurrected"),
-            sourcePackages: [
-                SourcePackageInfo(
-                    id: "1",
-                    kinds: [.base],
-                    displayName: "Diablo II Resurrected",
-                    version: "v1.0.0",
-                    rawFilename: "Diablo II Resurrected [0100726014352000][v0].nsp",
-                    titleID: "0100726014352000"
-                ),
-                SourcePackageInfo(
-                    id: "2",
-                    kinds: [.update],
-                    displayName: "Diablo II Resurrected Update",
-                    version: "v1.0.35",
-                    rawFilename: "Diablo II Resurrected [0100726014352800][v2293760](1.0.35).nsp",
-                    titleID: "0100726014352800"
-                )
-            ],
-            detectedTitleID: "0100726014352000",
-            hasSwitch2Source: false,
-            isSelected: true,
-            status: isBuilding ? .building : .succeeded,
-            buildInfo: [
-                BuildArtifactInfo(
-                    appName: "Diablo II Resurrected.app",
-                    version: "1.0.34",
-                    buildDate: Date().addingTimeInterval(-86_400),
-                    commit: "abc1234",
-                    chain: "metal-4",
-                    sizeBytes: 12_450_000_000
-                )
-            ],
-            availableUpdateVersion: "1.0.35",
-            lastBuildDuration: 84,
-            log: "[1/4] Extracting NSP...\n[2/4] Translating shaders...\n"
-        )
-        let game2 = GameEntry(
-            id: "0400123456780000",
-            name: "Ultra Long Switch 2 Adventure Title With Subtitle Edition",
-            folderURL: URL(fileURLWithPath: "/tmp/Switch2Game"),
-            sourcePackages: [
-                SourcePackageInfo(
-                    id: "3",
-                    kinds: [.base, .update],
-                    displayName: "Ultra Long Switch 2 Adventure",
-                    version: "v2.1.0",
-                    rawFilename: "Adventure [0400123456780000].nup",
-                    titleID: "0400123456780000"
-                )
-            ],
-            detectedTitleID: "0400123456780000",
-            hasSwitch2Source: true,
-            status: .failed(1),
-            log: "error: missing required asset\n"
-        )
-        let queue = [
-            BuildQueueItem(id: game1.id, gameName: game1.name, status: .building, progress: 0.62, stepLabel: "Translating shaders", startDate: Date().addingTimeInterval(-42)),
-            BuildQueueItem(id: game2.id, gameName: game2.name, status: .failed(1), progress: 0.35, duration: 19),
-            BuildQueueItem(id: "queued-3", gameName: "Super Mario Galaxy", status: .queued)
-        ]
-        return BuildManager(
-            previewGames: [game1, game2],
-            previewQueue: isBuilding ? queue : [],
-            isBuilding: isBuilding,
-            selectedGameID: game1.id
-        )
-    }
+        static func previewSample(isBuilding: Bool = true) -> BuildManager {
+            let game1 = GameEntry(
+                id: "0100726014352000",
+                name: "Diablo II Resurrected",
+                folderURL: URL(fileURLWithPath: "/tmp/Diablo II Resurrected"),
+                sourcePackages: [
+                    SourcePackageInfo(
+                        id: "1",
+                        kinds: [.base],
+                        displayName: "Diablo II Resurrected",
+                        version: "v1.0.0",
+                        rawFilename: "Diablo II Resurrected [0100726014352000][v0].nsp",
+                        titleID: "0100726014352000"
+                    ),
+                    SourcePackageInfo(
+                        id: "2",
+                        kinds: [.update],
+                        displayName: "Diablo II Resurrected Update",
+                        version: "v1.0.35",
+                        rawFilename: "Diablo II Resurrected [0100726014352800][v2293760](1.0.35).nsp",
+                        titleID: "0100726014352800"
+                    ),
+                ],
+                detectedTitleID: "0100726014352000",
+                hasSwitch2Source: false,
+                isSelected: true,
+                status: isBuilding ? .building : .succeeded,
+                buildInfo: [
+                    BuildArtifactInfo(
+                        appName: "Diablo II Resurrected.app",
+                        version: "1.0.34",
+                        buildDate: Date().addingTimeInterval(-86400),
+                        commit: "abc1234",
+                        chain: "metal-4",
+                        sizeBytes: 12_450_000_000
+                    ),
+                ],
+                availableUpdateVersion: "1.0.35",
+                lastBuildDuration: 84,
+                log: "[1/4] Extracting NSP...\n[2/4] Translating shaders...\n"
+            )
+            let game2 = GameEntry(
+                id: "0400123456780000",
+                name: "Ultra Long Switch 2 Adventure Title With Subtitle Edition",
+                folderURL: URL(fileURLWithPath: "/tmp/Switch2Game"),
+                sourcePackages: [
+                    SourcePackageInfo(
+                        id: "3",
+                        kinds: [.base, .update],
+                        displayName: "Ultra Long Switch 2 Adventure",
+                        version: "v2.1.0",
+                        rawFilename: "Adventure [0400123456780000].nup",
+                        titleID: "0400123456780000"
+                    ),
+                ],
+                detectedTitleID: "0400123456780000",
+                hasSwitch2Source: true,
+                status: .failed(1),
+                log: "error: missing required asset\n"
+            )
+            let queue = [
+                BuildQueueItem(id: game1.id, gameName: game1.name, status: .building, progress: 0.62, stepLabel: "Translating shaders", startDate: Date().addingTimeInterval(-42)),
+                BuildQueueItem(id: game2.id, gameName: game2.name, status: .failed(1), progress: 0.35, duration: 19),
+                BuildQueueItem(id: "queued-3", gameName: "Super Mario Galaxy", status: .queued),
+            ]
+            return BuildManager(
+                previewGames: [game1, game2],
+                previewQueue: isBuilding ? queue : [],
+                isBuilding: isBuilding,
+                selectedGameID: game1.id
+            )
+        }
     #endif
 
     func saveCheckedGames() {
-        let checked = games.filter { $0.isSelected }.map { $0.id }
+        let checked = games.filter(\.isSelected).map(\.id)
         UserDefaults.standard.set(checked, forKey: DefaultsKey.checkedGameIDs)
     }
 
@@ -349,7 +359,8 @@ final class BuildManager {
     private func loadMetadataCache() {
         guard let url = Self.metadataCacheURL,
               let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([String: CachedPackageMetadata].self, from: data) else {
+              let decoded = try? JSONDecoder().decode([String: CachedPackageMetadata].self, from: data)
+        else {
             return
         }
         metadataCache = decoded
@@ -389,9 +400,9 @@ final class BuildManager {
                 PreflightChecker.runChecks(config: config)
             }.value
             guard let self else { return }
-            self.preflightChecks = checks
-            self.lastPreflightCheckDate = Date()
-            self.isRunningPreflight = false
+            preflightChecks = checks
+            lastPreflightCheckDate = Date()
+            isRunningPreflight = false
         }
     }
 
@@ -403,7 +414,7 @@ final class BuildManager {
                 PreflightChecker.readRepoStatus(at: repoURL, extraPath: extra)
             }.value
             guard let self else { return }
-            self.repoStatus = status
+            repoStatus = status
         }
     }
 
@@ -420,10 +431,10 @@ final class BuildManager {
                 return (pull, newStatus)
             }.value
             guard let self else { return }
-            self.repoUpdateMessage = result.message
-            self.repoStatus = status
-            self.isPullingRepoUpdates = false
-            self.runPreflightChecks()
+            repoUpdateMessage = result.message
+            repoStatus = status
+            isPullingRepoUpdates = false
+            runPreflightChecks()
         }
     }
 
@@ -476,9 +487,9 @@ final class BuildManager {
         var errorDescription: String? {
             switch self {
             case .gameNotFound:
-                return "The selected game could not be found."
-            case .normalizationFailed(let filename):
-                return "Could not process \"\(filename)\" as a 1024×1024 macOS icon."
+                "The selected game could not be found."
+            case let .normalizationFailed(filename):
+                "Could not process \"\(filename)\" as a 1024×1024 macOS icon."
             }
         }
     }
@@ -491,17 +502,19 @@ final class BuildManager {
         let previousURL = games[index].iconURL
         let titleID = effectiveTitleID(for: games[index])
         guard let savedURL = GameScanner.saveNormalizedIcon(
-            from: sourceURL,
-            in: games[index].folderURL,
-            titleID: titleID
-        ),
-        let newImage = NSImage(contentsOf: savedURL) else {
+                  from: sourceURL,
+                  in: games[index].folderURL,
+                  titleID: titleID
+              ),
+              let newImage = NSImage(contentsOf: savedURL)
+        else {
             throw GameIconError.normalizationFailed(sourceURL.lastPathComponent)
         }
 
         if trashPreviousIcon,
            let previousURL,
-           previousURL.standardizedFileURL != savedURL.standardizedFileURL {
+           previousURL.standardizedFileURL != savedURL.standardizedFileURL
+        {
             let isSharedWithOtherGame = games.enumerated().contains { offset, entry in
                 offset != index && entry.iconURL?.standardizedFileURL == previousURL.standardizedFileURL
             }
@@ -547,7 +560,7 @@ final class BuildManager {
         var parts = [
             "v\(info.version)",
             Self.dateFormatter.string(from: info.buildDate),
-            info.commit
+            info.commit,
         ]
         if let chain = info.chain, !chain.isEmpty {
             parts.append(chain)
@@ -592,11 +605,11 @@ final class BuildManager {
 
     func loadGames() {
         loadGamesTask?.cancel()
-        let sourcesURL = self.sourcesURL
-        let gamesRootURL = self.gamesRootURL
-        let flatOutputLayout = self.useFlatOutputLayout
-        let metadataCache = self.metadataCache
-        let appNameOverrides = self.appNameOverrides
+        let sourcesURL = sourcesURL
+        let gamesRootURL = gamesRootURL
+        let flatOutputLayout = useFlatOutputLayout
+        let metadataCache = metadataCache
+        let appNameOverrides = appNameOverrides
         let savedChecked = Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.checkedGameIDs) ?? [])
         let previousByID = Dictionary(uniqueKeysWithValues: games.map {
             ($0.id, GameScanner.ExistingGameState(
@@ -623,16 +636,18 @@ final class BuildManager {
                 )
             }.value
 
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                return
+            }
             guard let self else { return }
 
-            self.games = loaded
-            self.isLoadingGames = false
-            self.resolveResumableQueue(against: loaded)
-            if self.selectedGameID == nil || !loaded.contains(where: { $0.id == self.selectedGameID }) {
-                self.selectedGameID = loaded.first?.id
+            games = loaded
+            isLoadingGames = false
+            resolveResumableQueue(against: loaded)
+            if selectedGameID == nil || !loaded.contains(where: { $0.id == self.selectedGameID }) {
+                selectedGameID = loaded.first?.id
             }
-            self.scheduleBackgroundMetadataScan(for: loaded)
+            scheduleBackgroundMetadataScan(for: loaded)
         }
     }
 
@@ -655,7 +670,7 @@ final class BuildManager {
                 guard fm.fileExists(atPath: nxExtractURL.path), fm.fileExists(atPath: keysURL.path) else {
                     return []
                 }
-                let scanExts: Set<String> = ["nsp", "xci", "nsz"]
+                let scanExts: Set = ["nsp", "xci", "nsz"]
                 var collected: [ScanJob] = []
                 var seenFolders = Set<URL>()
                 for entry in entries where seenFolders.insert(entry.folderURL).inserted {
@@ -665,7 +680,8 @@ final class BuildManager {
                         guard scanExts.contains(fileURL.pathExtension.lowercased()),
                               fm.fileExists(atPath: fileURL.path),
                               GameScanner.cachedContents(for: fileURL, metadataCache: cacheSnapshot) == nil,
-                              let sig = GameScanner.fileSignature(for: fileURL) else {
+                              let sig = GameScanner.fileSignature(for: fileURL)
+                        else {
                             continue
                         }
                         uncached.append((fileURL, sig.size, sig.modTime))
@@ -677,22 +693,28 @@ final class BuildManager {
                 return collected
             }.value
 
-            if Task.isCancelled || jobs.isEmpty { return }
+            if Task.isCancelled || jobs.isEmpty {
+                return
+            }
 
             for job in jobs {
-                if Task.isCancelled { return }
-                let urls = job.files.map { $0.url }
+                if Task.isCancelled {
+                    return
+                }
+                let urls = job.files.map(\.url)
                 let results = await Task.detached(priority: .utility) {
                     GameScanner.runNXExtractContents(files: urls, nxExtractURL: nxExtractURL, prodKeysURL: keysURL)
                 }.value
 
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    return
+                }
                 guard let self, !results.isEmpty else { continue }
 
                 var updated = false
                 for (fileURL, size, modTime) in job.files {
                     if let records = results[fileURL.lastPathComponent], !records.isEmpty {
-                        self.metadataCache[fileURL.path] = CachedPackageMetadata(
+                        metadataCache[fileURL.path] = CachedPackageMetadata(
                             fileSize: size,
                             modTime: modTime,
                             contents: records
@@ -702,12 +724,12 @@ final class BuildManager {
                 }
 
                 if updated {
-                    self.saveMetadataCache()
-                    let updatedCache = self.metadataCache
-                    let gamesRoot = self.gamesRootURL
-                    let flatOutputLayout = self.useFlatOutputLayout
-                    let appNameOverrides = self.appNameOverrides
-                    let previousByID = Dictionary(uniqueKeysWithValues: self.games.map {
+                    saveMetadataCache()
+                    let updatedCache = metadataCache
+                    let gamesRoot = gamesRootURL
+                    let flatOutputLayout = useFlatOutputLayout
+                    let appNameOverrides = appNameOverrides
+                    let previousByID = Dictionary(uniqueKeysWithValues: games.map {
                         ($0.id, GameScanner.ExistingGameState(
                             isSelected: $0.isSelected,
                             status: $0.status,
@@ -729,12 +751,14 @@ final class BuildManager {
                         )
                     }.value
 
-                    if Task.isCancelled { return }
-                    if let firstIdx = self.games.firstIndex(where: { $0.folderURL == job.folderURL }) {
-                        self.games.removeAll { $0.folderURL == job.folderURL }
-                        self.games.insert(contentsOf: expanded, at: min(firstIdx, self.games.count))
-                        if let sel = self.selectedGameID, !self.games.contains(where: { $0.id == sel }) {
-                            self.selectedGameID = expanded.first?.id ?? self.games.first?.id
+                    if Task.isCancelled {
+                        return
+                    }
+                    if let firstIdx = games.firstIndex(where: { $0.folderURL == job.folderURL }) {
+                        games.removeAll { $0.folderURL == job.folderURL }
+                        games.insert(contentsOf: expanded, at: min(firstIdx, games.count))
+                        if let sel = selectedGameID, !self.games.contains(where: { $0.id == sel }) {
+                            selectedGameID = expanded.first?.id ?? games.first?.id
                         }
                     }
                 }
@@ -818,15 +842,15 @@ final class BuildManager {
 
             await MainActor.run { [weak self, deletedCount, failedCount, remainingByID] in
                 guard let self else { return }
-                for i in self.games.indices {
-                    if let remaining = remainingByID[self.games[i].id] {
-                        self.games[i].workFolders = remaining
+                for i in games.indices {
+                    if let remaining = remainingByID[games[i].id] {
+                        games[i].workFolders = remaining
                     }
                 }
                 let msg = failedCount == 0
                     ? "Deleted \(deletedCount) build folder(s) across all games.\n"
                     : "Deleted \(deletedCount) build folder(s) (\(failedCount) failed).\n"
-                self.globalLog.append(msg)
+                globalLog.append(msg)
             }
         }
     }
@@ -834,7 +858,9 @@ final class BuildManager {
     func buildSelected(matching ids: Set<String>? = nil, startIfIdle: Bool = true) {
         let selectedIDs = games.filter { game in
             guard game.isSelected else { return false }
-            if let ids { return ids.contains(game.id) }
+            if let ids {
+                return ids.contains(game.id)
+            }
             return true
         }.map(\.id)
         enqueueGames(ids: selectedIDs, clearCheckboxes: true, startIfIdle: startIfIdle)
@@ -855,7 +881,9 @@ final class BuildManager {
 
     func retryFailed() {
         let ids = games.compactMap { game -> String? in
-            if case .failed = game.status { return game.id }
+            if case .failed = game.status {
+                return game.id
+            }
             return nil
         }
         enqueueGames(ids: ids, clearCheckboxes: false)
@@ -886,11 +914,11 @@ final class BuildManager {
         let sum = queueItems.reduce(0.0) { partial, item in
             switch item.status {
             case .succeeded, .failed, .stopped, .cancelled:
-                return partial + 1.0
+                partial + 1.0
             case .building:
-                return partial + min(max(item.progress, 0.0), 1.0)
+                partial + min(max(item.progress, 0.0), 1.0)
             case .idle, .queued:
-                return partial
+                partial
             }
         }
         return min(max(sum / Double(queueItems.count), 0.0), 1.0)
@@ -929,7 +957,8 @@ final class BuildManager {
         for id in ids {
             guard let gameIdx = games.firstIndex(where: { $0.id == id }) else { continue }
             if let existing = queueItems.first(where: { $0.id == id }),
-               existing.status == .queued || existing.status == .building {
+               existing.status == .queued || existing.status == .building
+            {
                 continue
             }
 
@@ -944,13 +973,13 @@ final class BuildManager {
             addedIDs.append(id)
         }
 
-        if clearCheckboxes && !addedIDs.isEmpty {
+        if clearCheckboxes, !addedIDs.isEmpty {
             saveCheckedGames()
         }
 
         totalCount = queueItems.count
 
-        if startIfIdle && !isBuilding && queueItems.contains(where: { $0.status == .queued }) {
+        if startIfIdle, !isBuilding, queueItems.contains(where: { $0.status == .queued }) {
             startQueueLoop()
         }
         return addedIDs
@@ -958,7 +987,9 @@ final class BuildManager {
 
     func toggleQueue(_ id: String) {
         guard isBuilding, let idx = games.firstIndex(where: { $0.id == id }) else { return }
-        if games[idx].status == .building { return }
+        if games[idx].status == .building {
+            return
+        }
 
         if games[idx].status == .queued {
             cancelQueueItem(id: id)
@@ -988,7 +1019,8 @@ final class BuildManager {
     func retryQueueItem(id: String, startIfIdle: Bool = true) {
         guard let gIdx = games.firstIndex(where: { $0.id == id }) else { return }
         if let existing = queueItems.first(where: { $0.id == id }),
-           existing.status == .queued || existing.status == .building {
+           existing.status == .queued || existing.status == .building
+        {
             return
         }
 
@@ -1007,7 +1039,7 @@ final class BuildManager {
         }
         totalCount = queueItems.count
 
-        if startIfIdle && !isBuilding {
+        if startIfIdle, !isBuilding {
             startQueueLoop()
         }
     }
@@ -1053,7 +1085,7 @@ final class BuildManager {
         let validIDs = Set(loadedGames.map(\.id))
         let filtered = pendingRestoreQueueIDs.filter { validIDs.contains($0) }
         pendingRestoreQueueIDs = []
-        if !isBuilding && !filtered.isEmpty {
+        if !isBuilding, !filtered.isEmpty {
             resumableQueueGameIDs = filtered
         } else if filtered.isEmpty {
             lastSavedPendingQueueIDs = []
@@ -1097,7 +1129,7 @@ final class BuildManager {
             }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard let self, let current = self.activeProcess,
+                guard let self, let current = activeProcess,
                       current.processIdentifier == pid, current.isRunning else { return }
                 Task.detached(priority: .userInitiated) {
                     Self.killProcessTree(rootPID: pid, signal: SIGKILL)
@@ -1106,7 +1138,7 @@ final class BuildManager {
         }
     }
 
-    nonisolated private static func killProcessTree(rootPID: Int32, signal sig: Int32) {
+    private nonisolated static func killProcessTree(rootPID: Int32, signal sig: Int32) {
         let ps = Process()
         ps.executableURL = URL(fileURLWithPath: "/bin/ps")
         ps.arguments = ["-eo", "pid=,ppid="]
@@ -1165,8 +1197,7 @@ final class BuildManager {
 
     func envFileURL(for titleID: String, baseDirectory: URL? = nil) -> URL? {
         let trimmed = titleID.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !trimmed.isEmpty else { return nil }
-        guard let root = baseDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("nxnative", isDirectory: true) else {
+        guard !trimmed.isEmpty, let root = baseDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("nxnative", isDirectory: true) else {
             return nil
         }
         return root
@@ -1175,10 +1206,7 @@ final class BuildManager {
     }
 
     func readEnvFile(for titleID: String, baseDirectory: URL? = nil) throws -> String {
-        guard let url = envFileURL(for: titleID, baseDirectory: baseDirectory) else {
-            return ""
-        }
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        guard let url = envFileURL(for: titleID, baseDirectory: baseDirectory), FileManager.default.fileExists(atPath: url.path) else {
             return ""
         }
         return try String(contentsOf: url, encoding: .utf8)
@@ -1194,10 +1222,10 @@ final class BuildManager {
     }
 
     static let defaultCustomBuildScriptTemplate = """
-        #!/bin/bash
-        set -euo pipefail
+    #!/bin/bash
+    set -euo pipefail
 
-        """
+    """
 
     func customBuildScriptFileURL(for game: GameEntry) -> URL {
         game.folderURL.appendingPathComponent("build.sh", isDirectory: false)
@@ -1233,7 +1261,7 @@ final class BuildManager {
             gamesDir.appendingPathComponent(trimmed.uppercased(), isDirectory: true).appendingPathComponent("readme.md", isDirectory: false),
             gamesDir.appendingPathComponent(trimmed.uppercased(), isDirectory: true).appendingPathComponent("README.md", isDirectory: false),
             gamesDir.appendingPathComponent(trimmed.lowercased(), isDirectory: true).appendingPathComponent("readme.md", isDirectory: false),
-            gamesDir.appendingPathComponent(trimmed.lowercased(), isDirectory: true).appendingPathComponent("README.md", isDirectory: false)
+            gamesDir.appendingPathComponent(trimmed.lowercased(), isDirectory: true).appendingPathComponent("README.md", isDirectory: false),
         ]
         return candidates.first { fm.fileExists(atPath: $0.path) }
     }
@@ -1272,9 +1300,9 @@ final class BuildManager {
 
             guard let self else { return }
             for err in errors {
-                self.appendLog(err, for: gameID)
+                appendLog(err, for: gameID)
             }
-            await self.refreshBuildInfo(for: gameID)
+            await refreshBuildInfo(for: gameID)
         }
     }
 
@@ -1304,14 +1332,14 @@ final class BuildManager {
 
             await MainActor.run { [weak self, removed, errors, remainingFolders] in
                 guard let self else { return }
-                if let idx = self.games.firstIndex(where: { $0.id == gameID }) {
-                    self.games[idx].workFolders = remainingFolders
+                if let idx = games.firstIndex(where: { $0.id == gameID }) {
+                    games[idx].workFolders = remainingFolders
                 }
                 if !removed.isEmpty {
-                    self.appendLog("Deleted build folders for \(game.name): \(removed.joined(separator: ", "))\n", for: gameID)
+                    appendLog("Deleted build folders for \(game.name): \(removed.joined(separator: ", "))\n", for: gameID)
                 }
                 if !errors.isEmpty {
-                    self.appendLog("Failed to delete build folders for \(game.name): \(errors.joined(separator: "; "))\n", for: gameID)
+                    appendLog("Failed to delete build folders for \(game.name): \(errors.joined(separator: "; "))\n", for: gameID)
                 }
             }
         }
@@ -1333,7 +1361,8 @@ final class BuildManager {
                at: folder,
                includingPropertiesForKeys: [.isDirectoryKey],
                options: []
-           ) {
+           )
+        {
             for case let itemURL as URL in enumerator {
                 let isDir = (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 ensureOwnerWritable(at: itemURL, isDirectory: isDir, fm: fm)
@@ -1348,9 +1377,10 @@ final class BuildManager {
         }
     }
 
-    nonisolated private static func ensureOwnerWritable(at url: URL, isDirectory: Bool, fm: FileManager) {
+    private nonisolated static func ensureOwnerWritable(at url: URL, isDirectory: Bool, fm: FileManager) {
         guard let attrs = try? fm.attributesOfItem(atPath: url.path),
-              let current = attrs[.posixPermissions] as? Int else {
+              let current = attrs[.posixPermissions] as? Int
+        else {
             try? fm.setAttributes([.posixPermissions: isDirectory ? 0o700 : 0o600], ofItemAtPath: url.path)
             return
         }
@@ -1552,13 +1582,13 @@ final class BuildManager {
 
     func stripANSI(_ text: String) -> String {
         guard let regex = Self.ansiRegex else { return text }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let range = NSRange(text.startIndex ..< text.endIndex, in: text)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
     }
 
     func stripNonSGRANSI(_ text: String) -> String {
         guard let regex = Self.nonSGRANSIRegex else { return text }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let range = NSRange(text.startIndex ..< text.endIndex, in: text)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
     }
 
@@ -1568,9 +1598,9 @@ final class BuildManager {
             let overflow = log.count - Self.maxLogCharacters
             let trimStart = log.index(log.startIndex, offsetBy: overflow)
             if let newlineIdx = log[trimStart...].firstIndex(of: "\n") {
-                log.removeSubrange(log.startIndex...newlineIdx)
+                log.removeSubrange(log.startIndex ... newlineIdx)
             } else {
-                log.removeSubrange(log.startIndex..<trimStart)
+                log.removeSubrange(log.startIndex ..< trimStart)
             }
         }
     }
@@ -1594,14 +1624,15 @@ final class BuildManager {
         for rawLine in lines.dropLast() {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty, let regex = Self.stepRegex else { continue }
-            let nsRange = NSRange(line.startIndex..<line.endIndex, in: line)
+            let nsRange = NSRange(line.startIndex ..< line.endIndex, in: line)
             guard let match = regex.firstMatch(in: line, range: nsRange),
                   let stepRange = Range(match.range(at: 2), in: line),
                   let totalRange = Range(match.range(at: 3), in: line),
                   let descRange = Range(match.range(at: 4), in: line),
                   let step = Int(line[stepRange]),
                   let total = Int(line[totalRange]),
-                  total > 0 else {
+                  total > 0
+            else {
                 continue
             }
 
@@ -1612,7 +1643,8 @@ final class BuildManager {
             } else if let pctRegex = Self.percentRegex,
                       let pctMatch = pctRegex.firstMatch(in: line, range: nsRange),
                       let pctRange = Range(pctMatch.range(at: 1), in: line),
-                      let pct = Double(line[pctRange]) {
+                      let pct = Double(line[pctRange])
+            {
                 subProgress = min(max(pct / 100.0, 0.0), 1.0)
             }
 

@@ -1,0 +1,22 @@
+included:
+  - Sources
+  - Tests
+
+disabled_rules:
+  - trailing_comma
+  - line_length
+  - file_length
+  - type_body_length
+  - function_body_length
+  - identifier_name
+  - cyclomatic_complexity
+  - opening_brace
+  - large_tuple
+
+opt_in_rules:
+  - empty_count
+  - force_unwrapping
+
+force_cast: error
+force_try: error
+force_unwrapping: error

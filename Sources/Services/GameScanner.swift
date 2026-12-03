@@ -7,18 +7,18 @@ enum GameScanner {
     private static let titleIDRegex = try? NSRegularExpression(pattern: #"(?:0100|0400)[0-9A-Fa-f]{12}"#)
     private static let buildVersionRegexes: [NSRegularExpression] = [
         #"[\[\(]v(\d+)[\]\)]"#,
-        #"(?:^|[\s_\-])v(\d{4,})(?=$|[\s_\-\.])"#
+        #"(?:^|[\s_\-])v(\d{4,})(?=$|[\s_\-\.])"#,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     private static let semverRegexes: [NSRegularExpression] = [
         #"[\[\(](?:Up(?:date)?\s+)?v?(\d+(?:\.\d+)+)[\]\)]"#,
-        #"\bUpdate\s+v?(\d+(?:\.\d+)+)\b"#
+        #"\bUpdate\s+v?(\d+(?:\.\d+)+)\b"#,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     private static let stripNameRegexes: [NSRegularExpression] = [
         #"\[[^\]]*\]"#,
         #"\([^)]*\)"#,
         #"(?:^|[\s_\-])v\d{4,}(?=$|[\s_\-\.])"#,
         #"\+\s*update(?:\s+v?\d+(?:\.\d+)+)?"#,
-        #"\+\s*dlc\b"#
+        #"\+\s*dlc\b"#,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     private static let bracketRegex = try? NSRegularExpression(pattern: #"\[([^\]]+)\]"#)
     private static let dlcMetadataRegex = try? NSRegularExpression(
@@ -182,7 +182,8 @@ enum GameScanner {
         let scriptURL = folderURL.appendingPathComponent("build.sh")
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: scriptURL.path, isDirectory: &isDirectory),
-              !isDirectory.boolValue else {
+              !isDirectory.boolValue
+        else {
             return nil
         }
         return scriptURL
@@ -205,10 +206,8 @@ enum GameScanner {
                         result.append(tid)
                     }
                 }
-            } else if pkg.kinds.contains(.base), let tid = pkg.titleID?.uppercased() {
-                if seen.insert(tid).inserted {
-                    result.append(tid)
-                }
+            } else if pkg.kinds.contains(.base), let tid = pkg.titleID?.uppercased(), seen.insert(tid).inserted {
+                result.append(tid)
             }
         }
         return result
@@ -238,7 +237,8 @@ enum GameScanner {
     static func fileSignature(for url: URL) -> (size: Int64, modTime: TimeInterval)? {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = (attrs[.size] as? NSNumber)?.int64Value,
-              let modDate = attrs[.modificationDate] as? Date else {
+              let modDate = attrs[.modificationDate] as? Date
+        else {
             return nil
         }
         return (size, modDate.timeIntervalSince1970)
@@ -248,7 +248,8 @@ enum GameScanner {
         guard let sig = fileSignature(for: url),
               let cached = metadataCache[url.path],
               cached.fileSize == sig.size,
-              abs(cached.modTime - sig.modTime) < 1.0 else {
+              abs(cached.modTime - sig.modTime) < 1.0
+        else {
             return nil
         }
         return cached.contents
@@ -261,7 +262,7 @@ enum GameScanner {
     ) -> [String: [PackageContentRecord]] {
         let process = Process()
         process.executableURL = nxExtractURL
-        process.arguments = [prodKeysURL.path, "--contents"] + files.map { $0.path }
+        process.arguments = [prodKeysURL.path, "--contents"] + files.map(\.path)
 
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -314,9 +315,10 @@ enum GameScanner {
         guard let regex = titleIDRegex else { return nil }
         for pkg in packages {
             let name = pkg.rawFilename
-            let range = NSRange(name.startIndex..<name.endIndex, in: name)
+            let range = NSRange(name.startIndex ..< name.endIndex, in: name)
             if let match = regex.firstMatch(in: name, range: range),
-               let r = Range(match.range, in: name) {
+               let r = Range(match.range, in: name)
+            {
                 let tid = String(name[r]).uppercased()
                 if tid.hasSuffix("000") {
                     return tid
@@ -334,11 +336,11 @@ enum GameScanner {
         var seen = Set<String>()
 
         if let items = try? FileManager.default.contentsOfDirectory(
-               at: folderURL,
-               includingPropertiesForKeys: nil,
-               options: [.skipsHiddenFiles]
-           ) {
-            let exts: Set<String> = ["nsp", "xci", "nsz", "nup"]
+            at: folderURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            let exts: Set = ["nsp", "xci", "nsz", "nup"]
             for item in items where exts.contains(item.pathExtension.lowercased()) {
                 let filename = item.lastPathComponent
                 if seen.insert(filename).inserted {
@@ -358,7 +360,7 @@ enum GameScanner {
                 headerRecords = PackageHeaderReader.readNupContents(at: fileURL)
             } else {
                 headerRecords = cachedContents(for: fileURL, metadataCache: metadataCache)
-                if headerRecords == nil && (ext == "nsp" || ext == "nsz") {
+                if headerRecords == nil, ext == "nsp" || ext == "nsz" {
                     pfs0TitleID = PackageHeaderReader.readPFS0TitleID(at: fileURL)
                 }
             }
@@ -418,7 +420,9 @@ enum GameScanner {
         return packages.sorted {
             let lhsKind = $0.kinds.first ?? .other
             let rhsKind = $1.kinds.first ?? .other
-            if lhsKind != rhsKind { return lhsKind < rhsKind }
+            if lhsKind != rhsKind {
+                return lhsKind < rhsKind
+            }
             return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
     }
@@ -430,8 +434,12 @@ enum GameScanner {
 
         if hasPlusUpdate || hasPlusDLC {
             var kinds: [SourcePackageKind] = [.base]
-            if hasPlusUpdate { kinds.append(.update) }
-            if hasPlusDLC { kinds.append(.dlc) }
+            if hasPlusUpdate {
+                kinds.append(.update)
+            }
+            if hasPlusDLC {
+                kinds.append(.dlc)
+            }
             return kinds
         }
 
@@ -440,11 +448,16 @@ enum GameScanner {
         }
 
         if let regex = titleIDRegex,
-           let match = regex.firstMatch(in: filename, range: NSRange(filename.startIndex..<filename.endIndex, in: filename)),
-           let range = Range(match.range, in: filename) {
+           let match = regex.firstMatch(in: filename, range: NSRange(filename.startIndex ..< filename.endIndex, in: filename)),
+           let range = Range(match.range, in: filename)
+        {
             let titleID = filename[range].uppercased()
-            if titleID.hasSuffix("000") { return [.base] }
-            if titleID.hasSuffix("800") { return [.update] }
+            if titleID.hasSuffix("000") {
+                return [.base]
+            }
+            if titleID.hasSuffix("800") {
+                return [.update]
+            }
             return [.dlc]
         }
 
@@ -468,11 +481,12 @@ enum GameScanner {
         kinds: [SourcePackageKind],
         headerVersion: UInt32? = nil
     ) -> String? {
-        let nsRange = NSRange(filename.startIndex..<filename.endIndex, in: filename)
+        let nsRange = NSRange(filename.startIndex ..< filename.endIndex, in: filename)
 
         for regex in semverRegexes {
             if let match = regex.firstMatch(in: filename, range: nsRange),
-               let range = Range(match.range(at: 1), in: filename) {
+               let range = Range(match.range(at: 1), in: filename)
+            {
                 return "v\(filename[range])"
             }
         }
@@ -488,7 +502,8 @@ enum GameScanner {
 
         for regex in buildVersionRegexes {
             if let match = regex.firstMatch(in: filename, range: nsRange),
-               let range = Range(match.range(at: 1), in: filename) {
+               let range = Range(match.range(at: 1), in: filename)
+            {
                 let num = String(filename[range])
                 if !(kinds == [.base] && num == "0") {
                     return "v\(num)"
@@ -507,7 +522,7 @@ enum GameScanner {
             if let descriptor = extractDLCDescriptor(from: stem) {
                 return descriptor
             }
-            if stem.contains("_") && !stem.contains(" ") {
+            if stem.contains("_"), !stem.contains(" ") {
                 let cleanedDLC = stem
                     .replacingOccurrences(of: #"^v-"#, with: "", options: [.regularExpression, .caseInsensitive])
                     .replacingOccurrences(of: "_", with: " ")
@@ -522,14 +537,14 @@ enum GameScanner {
         }
 
         var cleaned = stem
-        if cleaned.contains("_") && !cleaned.contains(" ") {
+        if cleaned.contains("_"), !cleaned.contains(" ") {
             cleaned = cleaned.replacingOccurrences(of: #"^[a-z]{1,4}-"#, with: "", options: [.regularExpression, .caseInsensitive])
         }
         for regex in stripNameRegexes {
-            let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+            let range = NSRange(cleaned.startIndex ..< cleaned.endIndex, in: cleaned)
             cleaned = regex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: " ")
         }
-        if cleaned.contains("_") && !cleaned.contains(" ") {
+        if cleaned.contains("_"), !cleaned.contains(" ") {
             cleaned = cleaned.replacingOccurrences(of: "_", with: " ")
         }
         cleaned = cleaned
@@ -542,14 +557,14 @@ enum GameScanner {
         guard let regex = bracketRegex else {
             return nil
         }
-        let range = NSRange(stem.startIndex..<stem.endIndex, in: stem)
+        let range = NSRange(stem.startIndex ..< stem.endIndex, in: stem)
 
         for match in regex.matches(in: stem, range: range) {
             guard let innerRange = Range(match.range(at: 1), in: stem) else { continue }
             let raw = String(stem[innerRange]).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !raw.isEmpty else { continue }
 
-            let rawNSRange = NSRange(raw.startIndex..<raw.endIndex, in: raw)
+            let rawNSRange = NSRange(raw.startIndex ..< raw.endIndex, in: raw)
             if let dlcMetadataRegex, dlcMetadataRegex.firstMatch(in: raw, range: rawNSRange) != nil {
                 continue
             }
@@ -728,15 +743,15 @@ enum GameScanner {
         let destURL = folder.appendingPathComponent(destFilename)
 
         if sourceURL.standardizedFileURL == destURL.standardizedFileURL,
-           isAlreadyNormalizedIcon(at: destURL) {
+           isAlreadyNormalizedIcon(at: destURL)
+        {
             return destURL
         }
 
-        let pngData: Data?
-        if isAlreadyNormalizedIcon(at: sourceURL) {
-            pngData = try? Data(contentsOf: sourceURL)
+        let pngData: Data? = if isAlreadyNormalizedIcon(at: sourceURL) {
+            try? Data(contentsOf: sourceURL)
         } else {
-            pngData = renderNormalizedIconData(from: sourceURL)
+            renderNormalizedIconData(from: sourceURL)
         }
 
         guard let pngData else { return nil }
@@ -758,7 +773,8 @@ enum GameScanner {
               width == 1024,
               height == 1024,
               let pngDict = props[kCGImagePropertyPNGDictionary] as? [CFString: Any],
-              let description = pngDict[kCGImagePropertyPNGDescription] as? String else {
+              let description = pngDict[kCGImagePropertyPNGDescription] as? String
+        else {
             return false
         }
         return description == normalizedIconDescription
@@ -821,8 +837,8 @@ enum GameScanner {
 
         let properties: [CFString: Any] = [
             kCGImagePropertyPNGDictionary: [
-                kCGImagePropertyPNGDescription: normalizedIconDescription
-            ]
+                kCGImagePropertyPNGDescription: normalizedIconDescription,
+            ],
         ]
         CGImageDestinationAddImage(destination, rendered, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
@@ -873,7 +889,7 @@ enum GameScanner {
             .filter { $0.kinds.contains(.update) }
             .compactMap { pkg in
                 guard let ver = pkg.version.flatMap({ extractDottedVersion(from: $0) }) else { return nil }
-                if pkg.rawFilename.lowercased().hasSuffix(".nup") && (builtVer == "1.0" || builtVer == "1.0.0") {
+                if pkg.rawFilename.lowercased().hasSuffix(".nup"), builtVer == "1.0" || builtVer == "1.0.0" {
                     let pkgURL = folderURL.appendingPathComponent(pkg.rawFilename)
                     let modDate = (try? fm.attributesOfItem(atPath: pkgURL.path)[.modificationDate] as? Date) ?? Date.distantPast
                     if modDate <= latestBuiltDate {
@@ -884,7 +900,8 @@ enum GameScanner {
             }
 
         guard let latestSource = sourceUpdateVersions.max(by: { compareDottedVersions($0, $1) == .orderedAscending }),
-              compareDottedVersions(builtVer, latestSource) == .orderedAscending else {
+              compareDottedVersions(builtVer, latestSource) == .orderedAscending
+        else {
             return nil
         }
         return "v\(latestSource)"
@@ -892,9 +909,10 @@ enum GameScanner {
 
     static func extractDottedVersion(from text: String) -> String? {
         guard let regex = dottedVersionRegex else { return nil }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let range = NSRange(text.startIndex ..< text.endIndex, in: text)
         guard let match = regex.firstMatch(in: text, range: range),
-              let r = Range(match.range(at: 1), in: text) else {
+              let r = Range(match.range(at: 1), in: text)
+        else {
             return nil
         }
         return String(text[r])
@@ -913,11 +931,15 @@ enum GameScanner {
         let a = lhs.split(separator: ".").compactMap { Int($0) }
         let b = rhs.split(separator: ".").compactMap { Int($0) }
         let count = max(a.count, b.count)
-        for i in 0..<count {
+        for i in 0 ..< count {
             let av = i < a.count ? a[i] : 0
             let bv = i < b.count ? b[i] : 0
-            if av < bv { return .orderedAscending }
-            if av > bv { return .orderedDescending }
+            if av < bv {
+                return .orderedAscending
+            }
+            if av > bv {
+                return .orderedDescending
+            }
         }
         return .orderedSame
     }

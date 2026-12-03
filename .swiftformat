@@ -1,0 +1,10 @@
+--swiftversion 5.10
+--indent 4
+--tabwidth 4
+--trimwhitespace always
+--voidtype void
+--stripunusedargs closure-only
+--self remove
+--wraparguments before-first
+--wrapparameters before-first
+--importgrouping alpha

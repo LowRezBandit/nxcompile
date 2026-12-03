@@ -71,7 +71,7 @@ struct PreflightDiagnosticsView: View {
                                 HStack(spacing: DesignSpacing.xs) {
                                     Text(item.title)
                                         .font(.callout.weight(.medium))
-                                    if !item.isRequired && item.status != .passed {
+                                    if !item.isRequired, item.status != .passed {
                                         Text("Optional")
                                             .font(.caption2.weight(.medium))
                                             .foregroundStyle(.secondary)
@@ -118,26 +118,26 @@ struct PreflightDiagnosticsView: View {
 }
 
 #if DEBUG
-#Preview("Preflight — Mixed Results") {
-    let manager = BuildManager(previewGames: [])
-    manager.preflightChecks = [
-        PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .passed, detail: "Found scripts/build_ipa_from_nsp.py", isRequired: true),
-        PreflightCheckItem(id: "keys", title: "Switch 1 Keys (prod.keys)", status: .warning, detail: "Not found (Switch 2 builds work without it)", isRequired: false),
-        PreflightCheckItem(id: "python", title: "Python 3", status: .failed, detail: "Neither .venv/bin/python3 nor python3 on PATH was found", isRequired: true)
-    ]
-    return PreflightDiagnosticsView(manager: manager)
-        .padding()
-        .frame(width: 520)
-}
+    #Preview("Preflight — Mixed Results") {
+        let manager = BuildManager(previewGames: [])
+        manager.preflightChecks = [
+            PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .passed, detail: "Found scripts/build_ipa_from_nsp.py", isRequired: true),
+            PreflightCheckItem(id: "keys", title: "Switch 1 Keys (prod.keys)", status: .warning, detail: "Not found (Switch 2 builds work without it)", isRequired: false),
+            PreflightCheckItem(id: "python", title: "Python 3", status: .failed, detail: "Neither .venv/bin/python3 nor python3 on PATH was found", isRequired: true),
+        ]
+        return PreflightDiagnosticsView(manager: manager)
+            .padding()
+            .frame(width: 520)
+    }
 
-#Preview("Preflight — Dark") {
-    let manager = BuildManager(previewGames: [])
-    manager.preflightChecks = [
-        PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .passed, detail: "Found scripts/build_ipa_from_nsp.py", isRequired: true)
-    ]
-    return PreflightDiagnosticsView(manager: manager)
-        .padding()
-        .frame(width: 520)
-        .preferredColorScheme(.dark)
-}
+    #Preview("Preflight — Dark") {
+        let manager = BuildManager(previewGames: [])
+        manager.preflightChecks = [
+            PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .passed, detail: "Found scripts/build_ipa_from_nsp.py", isRequired: true),
+        ]
+        return PreflightDiagnosticsView(manager: manager)
+            .padding()
+            .frame(width: 520)
+            .preferredColorScheme(.dark)
+    }
 #endif

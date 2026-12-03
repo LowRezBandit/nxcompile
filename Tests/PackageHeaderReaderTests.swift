@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
-import Testing
 @testable import nxCompile
+import Testing
 
 @Suite("PackageHeaderReader")
 struct PackageHeaderReaderTests {
@@ -34,11 +34,11 @@ struct PackageHeaderReaderTests {
         var offData = Data()
         appendUInt64LE(tocOffset, to: &offData)
         appendUInt64LE(tocSize, to: &offData)
-        data.replaceSubrange(0x08..<0x18, with: offData)
+        data.replaceSubrange(0x08 ..< 0x18, with: offData)
 
         var npkgData = Data()
         appendUInt32LE(UInt32(npkg), to: &npkgData)
-        data.replaceSubrange(0x48..<0x4C, with: npkgData)
+        data.replaceSubrange(0x48 ..< 0x4C, with: npkgData)
 
         var toc = Data(repeating: 0, count: Int(tocSize))
         // Magic "TOC\x01"
@@ -47,17 +47,17 @@ struct PackageHeaderReaderTests {
         let entries: [(titleID: UInt64, version: UInt32, kind: UInt8)] = [
             (0x0400_1234_5678_0000, 0, 0),
             (0x0400_1234_5678_0800, 65536, 1),
-            (0x0400_1234_5678_0001, 0, 2)
+            (0x0400_1234_5678_0001, 0, 2),
         ]
         for (i, entry) in entries.enumerated() {
             let base = 0x30 + i * 0x40
             var tidBytes = Data()
             appendUInt64LE(entry.titleID, to: &tidBytes)
-            toc.replaceSubrange(base..<(base + 8), with: tidBytes)
+            toc.replaceSubrange(base ..< (base + 8), with: tidBytes)
 
             var verBytes = Data()
             appendUInt32LE(entry.version, to: &verBytes)
-            toc.replaceSubrange((base + 0x14)..<(base + 0x18), with: verBytes)
+            toc.replaceSubrange((base + 0x14) ..< (base + 0x18), with: verBytes)
 
             toc[base + 0x18] = entry.kind
         }

@@ -31,7 +31,8 @@ struct LogPaneView: View {
         if let game = inspectedLogGame {
             if game.log.isEmpty,
                let queueItem = manager.queueItem(for: game.id),
-               queueItem.status == .queued {
+               queueItem.status == .queued
+            {
                 return "\(game.name) in queue waiting to be built\n"
             }
             return game.log
@@ -80,12 +81,12 @@ struct LogPaneView: View {
                         Label("No Build Output", systemImage: "terminal")
                     } description: {
                         Text(showCombinedLog
-                             ? "Start a build to stream combined output here."
-                             : "Select a game or start a build to view its log.")
+                            ? "Start a build to stream combined output here."
+                            : "Select a game or start a build to view its log.")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(DesignSurface.panelContent)
-                } else if showIssuesOnly && issueCount == 0 {
+                } else if showIssuesOnly, issueCount == 0 {
                     ContentUnavailableView {
                         Label("No Errors or Warnings", systemImage: "checkmark.circle")
                     } description: {
@@ -145,7 +146,6 @@ struct LogPaneView: View {
         .accessibilityLabel("Log output scope")
     }
 
-    @ViewBuilder
     private var logActionButtons: some View {
         HStack(spacing: DesignSpacing.sm) {
             HStack(spacing: DesignSpacing.xs) {
@@ -390,20 +390,20 @@ struct LogPaneView: View {
 }
 
 #if DEBUG
-#Preview("Empty Log") {
-    LogPaneView(
-        manager: BuildManager(previewGames: []),
-        showCombinedLog: .constant(false)
-    )
-    .frame(width: 640, height: 320)
-}
+    #Preview("Empty Log") {
+        LogPaneView(
+            manager: BuildManager(previewGames: []),
+            showCombinedLog: .constant(false)
+        )
+        .frame(width: 640, height: 320)
+    }
 
-#Preview("Active Build — Dark") {
-    LogPaneView(
-        manager: .previewSample(isBuilding: true),
-        showCombinedLog: .constant(true)
-    )
-    .frame(width: 640, height: 320)
-    .preferredColorScheme(.dark)
-}
+    #Preview("Active Build — Dark") {
+        LogPaneView(
+            manager: .previewSample(isBuilding: true),
+            showCombinedLog: .constant(true)
+        )
+        .frame(width: 640, height: 320)
+        .preferredColorScheme(.dark)
+    }
 #endif

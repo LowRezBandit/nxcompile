@@ -52,7 +52,7 @@ enum PreflightChecker {
 
         let venvPython = repoURL.appendingPathComponent(".venv/bin/python3")
         let pythonDetail: String? = {
-            if repoExists && fm.isExecutableFile(atPath: venvPython.path) {
+            if repoExists, fm.isExecutableFile(atPath: venvPython.path) {
                 return "Using repo .venv (\(venvPython.path))"
             }
             if let resolved = resolveExecutable("python3", searchPath: effectivePath) {
@@ -72,7 +72,7 @@ enum PreflightChecker {
         let gitPath = resolveExecutable("git", searchPath: effectivePath)
         let toolsMissing = [
             xcodebuildPath == nil ? "xcodebuild" : nil,
-            gitPath == nil ? "git" : nil
+            gitPath == nil ? "git" : nil,
         ].compactMap { $0 }
         let toolsCheck = PreflightCheckItem(
             id: "cli-tools",
@@ -132,7 +132,8 @@ enum PreflightChecker {
     static func readRepoStatus(at repoURL: URL, extraPath: String) -> NXNativeRepoStatus? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: repoURL.appendingPathComponent(".git").path),
-              let gitPath = resolveExecutable("git", searchPath: buildEffectivePATH(extraPath: extraPath)) else {
+              let gitPath = resolveExecutable("git", searchPath: buildEffectivePATH(extraPath: extraPath))
+        else {
             return nil
         }
 

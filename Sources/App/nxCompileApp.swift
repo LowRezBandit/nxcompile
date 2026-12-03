@@ -1,7 +1,8 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 @main
+// swiftlint:disable:next type_name
 struct nxCompileApp: App {
     @State private var manager = BuildManager()
 

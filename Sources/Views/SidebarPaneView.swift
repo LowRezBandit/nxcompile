@@ -27,7 +27,9 @@ struct SidebarPaneView: View {
 
     private var failedCount: Int {
         manager.games.filter {
-            if case .failed = $0.status { return true }
+            if case .failed = $0.status {
+                return true
+            }
             return false
         }.count
     }
@@ -47,7 +49,7 @@ struct SidebarPaneView: View {
 
     private func matchesSidebarFilter(_ game: GameEntry) -> Bool {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !query.isEmpty && !game.name.localizedCaseInsensitiveContains(query) {
+        if !query.isEmpty, !game.name.localizedCaseInsensitiveContains(query) {
             return false
         }
         switch sidebarFilter {
@@ -58,7 +60,9 @@ struct SidebarPaneView: View {
         case .outdated:
             return game.availableUpdateVersion != nil
         case .failed:
-            if case .failed = game.status { return true }
+            if case .failed = game.status {
+                return true
+            }
             return false
         }
     }
@@ -482,13 +486,12 @@ private struct SidebarGameRow: View {
 
 private extension View {
     func sidebarCapsulePill(tint: Color, isSelected: Bool, backgroundOpacity: Double = 0.14) -> some View {
-        self
-            .font(.caption2.weight(.semibold))
+        font(.caption2.weight(.semibold))
             .foregroundStyle(isSelected ? Color.white : tint)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(
-                (isSelected ? Color.white.opacity(0.22) : tint.opacity(backgroundOpacity)),
+                isSelected ? Color.white.opacity(0.22) : tint.opacity(backgroundOpacity),
                 in: Capsule()
             )
     }
