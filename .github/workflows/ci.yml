@@ -25,6 +25,15 @@ jobs:
       - name: Swift version
         run: swift --version
 
+      - name: Install lint tools
+        run: brew install swiftformat swiftlint
+
+      - name: Check formatting
+        run: swiftformat --lint .
+
+      - name: Lint
+        run: swiftlint lint
+
       - name: Build
         run: swift build
 
