@@ -18,7 +18,7 @@ Useful commands:
 ```bash
 swift build     # Compile the package
 swift test      # Run the unit test suite
-./build.sh      # Build the macOS .app bundle into dist/nxCompile.app
+make            # Build the macOS .app bundle into dist/nxCompile.app
 ```
 
 ## Code & UI Standards
@@ -35,5 +35,5 @@ If you use an AI coding assistant, see [AGENTS.md](AGENTS.md) for the full list 
 ## Pull Requests
 
 1. Keep PRs focused on a single bug fix or feature.
-2. Add or update unit tests in `Tests/` for logic changes and verify `swift test` and `./build.sh` pass locally.
+2. Add or update unit tests in `Tests/` for logic changes and verify `swift test` and `make` pass locally.
 3. Describe the **why** behind your change and include screenshots for UI updates.

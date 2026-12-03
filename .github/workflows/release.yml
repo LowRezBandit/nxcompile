@@ -20,7 +20,7 @@ jobs:
         run: swift test
 
       - name: Build app bundle
-        run: ./build.sh
+        run: make
 
       - name: Package app bundle
         run: |

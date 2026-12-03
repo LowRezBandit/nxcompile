@@ -18,6 +18,10 @@ build/
 dist/
 release-assets/
 
+# Generated icon binaries (built from Resources/nxCompile*.svg by Makefile)
+Resources/AppIcon.icns
+Resources/Assets.xcassets/AppIcon.appiconset/*.png
+
 # Internal dev reports, plans & AI tooling
 dev-docs/
 GEMINI.md

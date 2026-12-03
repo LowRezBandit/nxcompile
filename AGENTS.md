@@ -18,7 +18,7 @@ General Swift, SwiftUI, Concurrency, Testing, and macOS architecture/packaging s
 ## Build & Test
 
 - **Platform:** macOS 14+ (`Package.swift` uses `swift-tools-version: 6.0` with `.swiftLanguageMode(.v5)`).
-- **Commands:** `swift build`, `swift test`, `./build.sh`, or `make` (`make run`, `make install`, `make test`, `make clean`; outputs to `dist/nxCompile.app`).
+- **Commands:** `swift build`, `swift test`, or `make` (`make run`, `make install`, `make test`, `make clean`; outputs to `dist/nxCompile.app`).
 
 ## Repo-Specific Guardrails
 
