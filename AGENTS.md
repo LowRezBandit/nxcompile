@@ -19,6 +19,7 @@ General Swift, SwiftUI, Concurrency, Testing, and macOS architecture/packaging s
 
 - **Platform:** macOS 14+ (`Package.swift` uses `swift-tools-version: 6.0` with `.swiftLanguageMode(.v5)`).
 - **Commands:** `swift build`, `swift test`, or `make` (`make run`, `make install`, `make test`, `make clean`; outputs to `dist/nxCompile.app`).
+- **Lint & Format (CI):** Run `swiftformat --lint .` and `swiftlint lint` after Swift edits (`swiftformat .` to auto-format).
 
 ## Repo-Specific Guardrails
 

@@ -1,0 +1,22 @@
+#!/bin/zsh
+set -euo pipefail
+
+# Only run Swift checks when Swift files or lint/format configs are staged.
+staged_swift=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(swift)$|^\.(swiftformat|swiftlint\.yml)$' || true)
+if [[ -z "$staged_swift" ]]; then
+    exit 0
+fi
+
+if command -v swiftformat >/dev/null 2>&1; then
+    swiftformat --lint .
+else
+    echo "error: swiftformat is not installed (brew install swiftformat)" >&2
+    exit 1
+fi
+
+if command -v swiftlint >/dev/null 2>&1; then
+    swiftlint lint
+else
+    echo "error: swiftlint is not installed (brew install swiftlint)" >&2
+    exit 1
+fi
