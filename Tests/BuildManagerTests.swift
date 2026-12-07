@@ -814,4 +814,27 @@ struct CustomBuildScriptTests {
         #expect(exitCode != 0)
         #expect(manager.games.first?.log.contains("empty") == true)
     }
+
+    @Test("volumeSpaceInfo deduplicates paths on the same volume and handles nil sources")
+    func volumeSpaceInfoDeduplicatesSameVolume() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxcompile-volume-test-\(UUID().uuidString)")
+        let sourcesDir = tempRoot.appendingPathComponent("sources")
+        let outputDir = tempRoot.appendingPathComponent("output")
+        try FileManager.default.createDirectory(at: sourcesDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let combined = BuildManager.volumeSpaceInfo(sourcesURL: sourcesDir, outputURL: outputDir)
+        #expect(combined.count == 1)
+        let volume = try #require(combined.first)
+        #expect(volume.roleLabel == "Sources & Output")
+        #expect(volume.folderPaths.count == 2)
+        #expect(volume.totalBytes > 0)
+        #expect(volume.availableBytes >= 0)
+
+        let outputOnly = BuildManager.volumeSpaceInfo(sourcesURL: nil, outputURL: outputDir)
+        #expect(outputOnly.count == 1)
+        #expect(outputOnly.first?.roleLabel == "Output")
+    }
 }

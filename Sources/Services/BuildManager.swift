@@ -1655,6 +1655,110 @@ final class BuildManager {
         return cachedLibraryDiskUsage()
     }
 
+    func libraryVolumeSpaceInfo() -> [VolumeSpaceInfo] {
+        let trimmedSources = sourcesPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourcesURL = trimmedSources.isEmpty ? nil : URL(fileURLWithPath: trimmedSources)
+        return Self.volumeSpaceInfo(sourcesURL: sourcesURL, outputURL: gamesRootURL)
+    }
+
+    nonisolated static func volumeSpaceInfo(sourcesURL: URL?, outputURL: URL) -> [VolumeSpaceInfo] {
+        let keys: Set<URLResourceKey> = [
+            .volumeURLKey,
+            .volumeNameKey,
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
+            .volumeIsInternalKey,
+            .volumeIsRemovableKey,
+        ]
+
+        struct Probe {
+            let role: String
+            let path: String
+            let volumeID: String
+            let volumeName: String
+            let availableBytes: Int64
+            let totalBytes: Int64
+            let isExternal: Bool
+        }
+
+        func probeVolume(for url: URL, role: String) -> Probe? {
+            let fm = FileManager.default
+            var targetURL = url.standardizedFileURL
+            while !fm.fileExists(atPath: targetURL.path) {
+                let parent = targetURL.deletingLastPathComponent()
+                if parent == targetURL {
+                    break
+                }
+                targetURL = parent
+            }
+            guard let values = try? targetURL.resourceValues(forKeys: keys),
+                  let total = values.volumeTotalCapacity.map(Int64.init),
+                  total > 0
+            else {
+                return nil
+            }
+            let available = values.volumeAvailableCapacityForImportantUsage
+                ?? values.volumeAvailableCapacity.map(Int64.init)
+                ?? 0
+            let volumeName = values.volumeName ?? targetURL.lastPathComponent
+            let volumeID = values.volume?.standardizedFileURL.path ?? volumeName
+            let isExternal = (values.volumeIsInternal == false) || (values.volumeIsRemovable == true)
+            return Probe(
+                role: role,
+                path: url.standardizedFileURL.path,
+                volumeID: volumeID,
+                volumeName: volumeName,
+                availableBytes: max(0, available),
+                totalBytes: total,
+                isExternal: isExternal
+            )
+        }
+
+        var probes: [Probe] = []
+        if let sourcesURL, let probe = probeVolume(for: sourcesURL, role: "Sources") {
+            probes.append(probe)
+        }
+        if let outputProbe = probeVolume(for: outputURL, role: "Output") {
+            probes.append(outputProbe)
+        }
+
+        var grouped: [VolumeSpaceInfo] = []
+        for probe in probes {
+            if let index = grouped.firstIndex(where: { $0.id == probe.volumeID }) {
+                let existing = grouped[index]
+                let combinedRole = existing.roleLabel == probe.role
+                    ? existing.roleLabel
+                    : "\(existing.roleLabel) & \(probe.role)"
+                let paths = existing.folderPaths.contains(probe.path)
+                    ? existing.folderPaths
+                    : existing.folderPaths + [probe.path]
+                grouped[index] = VolumeSpaceInfo(
+                    id: existing.id,
+                    volumeName: existing.volumeName,
+                    roleLabel: combinedRole,
+                    folderPaths: paths,
+                    availableBytes: existing.availableBytes,
+                    totalBytes: existing.totalBytes,
+                    isExternal: existing.isExternal
+                )
+            } else {
+                grouped.append(
+                    VolumeSpaceInfo(
+                        id: probe.volumeID,
+                        volumeName: probe.volumeName,
+                        roleLabel: probe.role,
+                        folderPaths: [probe.path],
+                        availableBytes: probe.availableBytes,
+                        totalBytes: probe.totalBytes,
+                        isExternal: probe.isExternal
+                    )
+                )
+            }
+        }
+        return grouped
+    }
+
     nonisolated static func removeWorkFolders(_ folders: [URL]) -> (removed: [String], errors: [String], freedBytes: Int64) {
         var removed: [String] = []
         var errors: [String] = []

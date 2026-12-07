@@ -354,6 +354,26 @@ struct GameDiskUsage: Equatable, Sendable {
     }
 }
 
+struct VolumeSpaceInfo: Equatable, Sendable, Identifiable {
+    static let lowSpaceThresholdBytes: Int64 = 20_000_000_000
+
+    let id: String
+    let volumeName: String
+    let roleLabel: String
+    let folderPaths: [String]
+    let availableBytes: Int64
+    let totalBytes: Int64
+    let isExternal: Bool
+
+    var usedBytes: Int64 {
+        max(0, totalBytes - availableBytes)
+    }
+
+    var isLowSpace: Bool {
+        availableBytes < Self.lowSpaceThresholdBytes
+    }
+}
+
 enum PreflightStatus: Equatable, Sendable {
     case passed
     case warning

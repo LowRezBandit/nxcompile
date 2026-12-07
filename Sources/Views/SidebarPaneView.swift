@@ -606,6 +606,7 @@ private struct LibraryStoragePopover: View {
     let onRequestCleanAll: () -> Void
 
     @State private var usage = GameDiskUsage()
+    @State private var volumes: [VolumeSpaceInfo] = []
     @State private var isScanning = true
 
     var body: some View {
@@ -670,19 +671,100 @@ private struct LibraryStoragePopover: View {
                     }
                 }
             }
+
+            if !volumes.isEmpty {
+                Divider()
+
+                VStack(alignment: .leading, spacing: DesignSpacing.sm) {
+                    Text("Drive Space")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(volumes) { volume in
+                        volumeSpaceRow(volume)
+                    }
+                }
+            }
         }
         .padding(DesignSpacing.md)
         .frame(width: 360)
         .task {
+            let trimmedSources = manager.sourcesPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sourcesURL = trimmedSources.isEmpty ? nil : URL(fileURLWithPath: trimmedSources)
+            let outputURL = manager.gamesRootURL
+
+            async let volumeTask: [VolumeSpaceInfo] = Task.detached(priority: .utility) {
+                BuildManager.volumeSpaceInfo(sourcesURL: sourcesURL, outputURL: outputURL)
+            }.value
+
             usage = manager.cachedLibraryDiskUsage()
             isScanning = true
             let finalUsage = await manager.computeLibraryDiskUsage { updated in
                 usage = updated
             }
+            let loadedVolumes = await volumeTask
             if !Task.isCancelled {
                 usage = finalUsage
+                volumes = loadedVolumes
                 isScanning = false
             }
         }
+    }
+
+    private func volumeSpaceRow(_ volume: VolumeSpaceInfo) -> some View {
+        let freeText = manager.formatBytes(volume.availableBytes)
+        let totalText = manager.formatBytes(volume.totalBytes)
+        let usedFraction = volume.totalBytes > 0
+            ? min(1.0, max(0.0, Double(volume.usedBytes) / Double(volume.totalBytes)))
+            : 0.0
+
+        return VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+            HStack(spacing: DesignSpacing.xs) {
+                Image(systemName: volume.isExternal ? "externaldrive" : "internaldrive")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+
+                Text(volume.volumeName)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+
+                Text("(\(volume.roleLabel))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: DesignSpacing.sm)
+
+                if volume.isLowSpace {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                }
+
+                HStack(spacing: 0) {
+                    Text("\(freeText) free")
+                        .foregroundStyle(volume.isLowSpace ? .orange : .primary)
+                    Text(" / \(totalText)")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption.monospacedDigit())
+            }
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color.secondary.opacity(0.16))
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(volume.isLowSpace ? Color.orange : Color.accentColor.opacity(0.75))
+                        .frame(width: proxy.size.width * usedFraction)
+                }
+            }
+            .frame(height: 4)
+        }
+        .help(volume.folderPaths.joined(separator: "\n"))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(volume.volumeName), \(volume.roleLabel), \(freeText) free of \(totalText)\(volume.isLowSpace ? ", low disk space" : "")")
     }
 }
