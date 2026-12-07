@@ -102,17 +102,27 @@ enum BuildProgressEvent: Equatable, Sendable {
                 step: obj["step"] as? String ?? ""
             )
         case "progress":
+            let k = intValue(obj["k"]) ?? 0
+            let name = obj["name"] as? String ?? ""
+            let step = obj["step"] as? String ?? ""
+            let done = doubleValue(obj["done"]) ?? 0
+            let total = doubleValue(obj["total"]) ?? 0
+            let unit = obj["unit"] as? String ?? ""
+            let estimated = boolValue(obj["est"]) ?? false
+            let note = obj["note"] as? String ?? ""
+            let fraction = doubleValue(obj["frac"])
+            let etaSeconds = doubleValue(obj["eta"])
             return .progress(
-                k: intValue(obj["k"]) ?? 0,
-                name: obj["name"] as? String ?? "",
-                step: obj["step"] as? String ?? "",
-                done: doubleValue(obj["done"]) ?? 0,
-                total: doubleValue(obj["total"]) ?? 0,
-                unit: obj["unit"] as? String ?? "",
-                estimated: boolValue(obj["est"]) ?? false,
-                note: obj["note"] as? String ?? "",
-                fraction: doubleValue(obj["frac"]),
-                etaSeconds: doubleValue(obj["eta"])
+                k: k,
+                name: name,
+                step: step,
+                done: done,
+                total: total,
+                unit: unit,
+                estimated: estimated,
+                note: note,
+                fraction: fraction,
+                etaSeconds: etaSeconds
             )
         case "stage_end":
             return .stageEnd(
