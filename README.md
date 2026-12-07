@@ -24,11 +24,17 @@ nxCompile wraps the `nxnative` build process in a lightweight and fast SwiftUI i
 
 ### Automatic Library Organization
 
-Point nxCompile at your game folder to scan and catalog `.nsp`, `.xci`, `.nsz`, `.nup`, and custom `build.sh` directories. It splits multi-game folders into separate titles, groups Base, Update, and DLC packages together, and flags titles that have a newer update available to rebuild.
+Point nxCompile at your game folder to scan and catalog all your Switch roms. It splits multi-game roms into separate titles, groups Base, Update, and DLC packages together, and flags titles that have a newer update available to rebuild.
 
 ### Automated & Custom Build Pipelines
 
-Automatically detects Switch 1 and Switch 2 games, passes the required arguments to `nxnative`, and converts game artwork into native macOS `.icns` app icons. For titles that need IPS patches, mods, or custom pre/post-processing, drop a `build.sh` script into the game folder (even without standard package files) to override the default pipeline and copy the resulting `.app` to your games folder. Builds output directly to `/Applications` or a custom directory ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
+Automatically detects Switch 1 and Switch 2 games, passes the required arguments to `nxnative`, and converts game artwork into native macOS `.icns` app icons.
+
+For titles that need IPS patches, mods, or custom pre/post-processing, override the default `nxnative` build process with a `build.sh` script into the game folder (even without standard package files), and copies the resulting `.app` to your games folder.
+
+Example `build.sh` script: **[Animal Crossing - New Horizons 60fps Patch](docs/demo-build.sh)**
+
+Builds output directly to `/Applications` or a custom directory ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
 
 <div align="center">
 <img src="docs/screenshots/general-settings.png" alt="General Settings" width="400" />
@@ -36,7 +42,7 @@ Automatically detects Switch 1 and Switch 2 games, passes the required arguments
 
 ### Batch Queue, Stage Progress & Live Logs
 
-Compile single games or queue your entire library with support for canceling, retrying, and resuming builds. Track per-stage progress and estimated time remaining (ETA) in both the queue and log view, filter real-time color-coded logs to warnings or errors in one click, and jump straight to failed steps.
+Compile single games or queue your entire library with support for canceling, retrying, and resuming builds. Track the build progress and estimated time remaining in both the queue and log view, filter real-time color-coded logs to warnings or errors in one click, and jump straight to failed steps.
 
 <div align="center">
 <img src="docs/screenshots/build-queue.png" alt="Build Queue and Live Logs" width="600" />
@@ -52,7 +58,7 @@ Compile single games or queue your entire library with support for canceling, re
 
 ### Environment Diagnostics & Cleanup
 
-Run preflight diagnostics to catch environment, Python 3, `nxnative`, `prod.keys`, and output path issues before starting a build, and clear temporary build folders in one click.
+Run diagnostics to catch environment, Python 3, `nxnative`, `prod.keys`, and output path issues before starting a build, and clear temporary build folders in one click.
 
 <div align="center">
 <img src="docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
@@ -68,6 +74,20 @@ Games built with nxCompile work out of the box with **[nxLaunch](https://github.
 <a href="https://github.com/LowRezBandit/nxlaunch">
   <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
 </a>
+</div>
+
+<div align="center">
+
+<a href="https://github.com/LowRezBandit/nxlaunch">
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/assets/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
+</a>
+
+#### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
+
+A fullscreen TV-mode launcher for nxnative and nxCompile games.
+
+[![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
+
 </div>
 
 ---
