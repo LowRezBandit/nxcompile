@@ -25,7 +25,7 @@ struct GameHeaderCard: View {
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: DesignSpacing.md) {
-                gameIconView(size: 200, cornerRadius: 12, symbolSize: 44)
+                gameIconView(size: 200, cornerRadius: 12)
 
                 VStack(alignment: .leading, spacing: DesignSpacing.sm) {
                     HStack(alignment: .center, spacing: DesignSpacing.sm) {
@@ -44,13 +44,13 @@ struct GameHeaderCard: View {
 
                         if game.buildInfo.isEmpty {
                             FlowLayout(spacing: 6, rowSpacing: 4) {
-                                Text("Not built")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.orange)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Color.orange.opacity(0.14), in: Capsule())
-                                    .help("Game has not been built yet")
+                                MetadataPill(
+                                    text: "Not built",
+                                    tint: .orange,
+                                    tintedForeground: true,
+                                    tintedBackground: true
+                                )
+                                .help("Game has not been built yet")
 
                                 let effectiveName = manager.effectiveAppName(for: game)
                                 if effectiveName != game.name {
@@ -71,15 +71,18 @@ struct GameHeaderCard: View {
                                             .foregroundStyle(.primary)
                                     }
 
-                                    MetadataPill(icon: "tag", text: "App v\(info.version)")
-                                        .help("Built .app version")
-
                                     if index == 0, let updateVer {
-                                        Image(systemName: "arrow.right")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.orange)
-                                        MetadataPill(icon: "arrow.up.circle.fill", text: "Update \(updateVer) available", tint: .orange)
-                                            .help("Newer update package detected in source folder")
+                                        MetadataPill(
+                                            icon: "arrow.up.circle.fill",
+                                            text: "v\(info.version) → \(updateVer) available",
+                                            tint: .orange,
+                                            tintedForeground: true,
+                                            tintedBackground: true
+                                        )
+                                        .help("Built .app v\(info.version) — newer update \(updateVer) detected in source folder")
+                                    } else {
+                                        MetadataPill(icon: "tag", text: "App v\(info.version)")
+                                            .help("Built .app version")
                                     }
 
                                     let metaText: String = {
@@ -208,7 +211,7 @@ struct GameHeaderCard: View {
         }
     }
 
-    private func gameIconView(size: CGFloat, cornerRadius: CGFloat, symbolSize: CGFloat) -> some View {
+    private func gameIconView(size: CGFloat, cornerRadius: CGFloat) -> some View {
         Button {
             openIconPicker()
         } label: {
@@ -226,7 +229,7 @@ struct GameHeaderCard: View {
                         .overlay(
                             VStack(spacing: DesignSpacing.sm) {
                                 Image(systemName: "photo.badge.plus")
-                                    .font(.system(size: symbolSize))
+                                    .font(.largeTitle)
                                     .foregroundStyle(.secondary)
                                 Text("Add Icon or Cover")
                                     .font(.callout.weight(.medium))
@@ -412,15 +415,8 @@ struct GameHeaderCard: View {
                 .padding(DesignSpacing.md)
             }
 
-            if game.status != .idle {
+            if game.status != .idle, game.status != .building {
                 statusBadge(for: game.status)
-            }
-
-            if game.status != .building, let duration = game.lastBuildDuration {
-                Text("Built in \(manager.formatDuration(duration))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help("Last build duration")
             }
 
             Button {
@@ -463,6 +459,9 @@ struct GameHeaderCard: View {
 
     private func toolchainTooltip(for info: BuildArtifactInfo) -> String {
         var parts = ["Built: \(manager.formatDate(info.buildDate))"]
+        if let duration = game.lastBuildDuration {
+            parts.append("Duration: \(manager.formatDuration(duration))")
+        }
         if !info.commit.isEmpty {
             parts.append("NXNative Commit: \(info.commit)")
         }
@@ -478,33 +477,30 @@ struct GameHeaderCard: View {
         let effectiveAppName = manager.effectiveAppName(for: game)
         let isSw2 = manager.effectiveIsSwitch2(for: game)
 
-        Text(isSw2 ? "Switch 2" : "Switch 1")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(isSw2 ? .red : .blue)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background((isSw2 ? Color.red : Color.blue).opacity(0.12), in: Capsule())
-            .help(isSw2 ? "Switch 2 (builds without prod.keys)" : "Switch 1 (builds with prod.keys)")
+        MetadataPill(
+            text: isSw2 ? "Switch 2" : "Switch 1",
+            tint: isSw2 ? .red : .blue,
+            tintedForeground: true,
+            tintedBackground: true
+        )
+        .help(isSw2 ? "Switch 2 (builds without prod.keys)" : "Switch 1 (builds with prod.keys)")
 
         if game.customBuildScriptURL != nil {
             Button {
                 manager.pendingCustomBuildEditorGame = game
             } label: {
-                MetadataPill(icon: "terminal.fill", text: "Custom Build", tint: .purple)
+                MetadataPill(icon: "terminal.fill", text: "Custom Build", tint: .purple, isInteractive: true)
             }
             .buttonStyle(.plain)
             .help("View or edit build.sh (overrides the standard build process)")
             .accessibilityLabel("Edit custom build.sh")
         }
 
-        if let effectiveTitleID,
-           let envURL = manager.envFileURL(for: effectiveTitleID),
-           FileManager.default.fileExists(atPath: envURL.path)
-        {
+        if let effectiveTitleID, manager.hasEnvFile(for: effectiveTitleID) {
             Button {
                 manager.pendingEnvEditorGame = game
             } label: {
-                MetadataPill(icon: "slider.horizontal.3", text: "env.txt", tint: .teal)
+                MetadataPill(icon: "slider.horizontal.3", text: "env.txt", tint: .teal, isInteractive: true)
             }
             .buttonStyle(.plain)
             .help("Custom env.txt override configured — click to edit")
@@ -554,22 +550,6 @@ struct GameHeaderCard: View {
         }
 
         readmePill(titleID: effectiveTitleID)
-
-        if !game.workFolders.isEmpty {
-            let wfCount = game.workFolders.count
-            Button {
-                showTechnicalDetailsPopover = true
-            } label: {
-                MetadataPill(
-                    icon: "folder.fill",
-                    text: "\(wfCount) build \(wfCount == 1 ? "folder" : "folders")",
-                    tint: .secondary
-                )
-            }
-            .buttonStyle(.plain)
-            .help("Leftover *_build / *_survey folders on disk — click to inspect or delete")
-            .accessibilityLabel("\(wfCount) build \(wfCount == 1 ? "folder" : "folders") on disk")
-        }
     }
 
     @ViewBuilder
@@ -579,40 +559,46 @@ struct GameHeaderCard: View {
             Button {
                 showReadmeSheet = true
             } label: {
-                Label("NXNative README", systemImage: "doc.text")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                MetadataPill(
+                    icon: "doc.text",
+                    text: "NXNative README",
+                    tint: .accentColor,
+                    tintedForeground: true,
+                    tintedBackground: true,
+                    isInteractive: true
+                )
             }
             .buttonStyle(.plain)
             .help("Open nxnative README.md in read-only viewer")
             .accessibilityLabel("Open NXNative README")
         } else {
-            Label("Untested (No README)", systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.orange.opacity(0.14), in: Capsule())
-                .help("No readme.md found in nxnative/dm/games — this title has not been tested yet")
-                .accessibilityLabel("Untested, no NXNative README present")
+            MetadataPill(
+                icon: "questionmark.circle",
+                text: "Untested",
+                tint: .secondary
+            )
+            .help("Untested in nxnative — this title may not build or play properly")
+            .accessibilityLabel("Untested in nxnative")
         }
     }
 
     private func titleIDPillLabel(_ text: String, isMissing: Bool) -> some View {
-        HStack(spacing: 4) {
+        let tint: Color = isMissing ? .orange : .secondary
+        return HStack(spacing: 4) {
             Text("Title ID:")
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(isMissing ? .orange : .secondary)
             Text(text)
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .font(.caption.weight(.medium).monospaced())
                 .foregroundStyle(isMissing ? .orange : .primary)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(Color.secondary.opacity(0.12), in: Capsule())
+        .background(isMissing ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(tint.opacity(0.28), lineWidth: 0.75)
+        }
     }
 
     private func titleIDCopyButton(_ titleID: String) -> some View {
@@ -620,10 +606,14 @@ struct GameHeaderCard: View {
             copyTitleID(titleID)
         } label: {
             Image(systemName: copiedTitleID ? "checkmark" : "doc.on.doc")
-                .font(.system(size: 10, weight: .medium))
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(copiedTitleID ? .green : .secondary)
-                .frame(width: 20, height: 20)
+                .frame(width: 22, height: 22)
                 .background(Color.secondary.opacity(0.12), in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.secondary.opacity(0.28), lineWidth: 0.75)
+                }
         }
         .buttonStyle(.plain)
         .help(copiedTitleID ? "Copied Title ID" : "Copy Title ID")
@@ -718,7 +708,7 @@ struct GameHeaderCard: View {
                 )
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 14))
+                    .font(.body)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -732,13 +722,13 @@ struct GameHeaderEmptyState: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "gamecontroller")
-                .font(.system(size: 24))
+                .font(.title2)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text("No Game Selected")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.headline)
                 Text("Select a game from the list below to view details, source files, and actions.")
-                    .font(.system(size: 11.5))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -769,8 +759,7 @@ private struct GameTechnicalDetailsPopover: View {
     }
 
     private var hasCustomEnv: Bool {
-        guard let envFileURL else { return false }
-        return FileManager.default.fileExists(atPath: envFileURL.path)
+        titleID.map { manager.hasEnvFile(for: $0) } ?? false
     }
 
     var body: some View {

@@ -1112,6 +1112,17 @@ final class BuildManager {
         queueItems.contains { $0.status == .succeeded }
     }
 
+    var hasRetryableQueueItems: Bool {
+        queueItems.contains { item in
+            switch item.status {
+            case .failed, .cancelled, .stopped:
+                true
+            case .idle, .queued, .building, .succeeded:
+                false
+            }
+        }
+    }
+
     var overallQueueProgress: Double {
         guard !queueItems.isEmpty else { return 0 }
         let sum = queueItems.reduce(0.0) { partial, item in
@@ -1269,6 +1280,41 @@ final class BuildManager {
         } else {
             queueItems.append(newItem)
         }
+        totalCount = queueItems.count
+
+        if startIfIdle, !isBuilding {
+            startQueueLoop()
+        }
+    }
+
+    func retryAllIncompleteQueueItems(startIfIdle: Bool = true) {
+        var retriedCount = 0
+
+        for qIdx in queueItems.indices {
+            switch queueItems[qIdx].status {
+            case .failed, .cancelled, .stopped:
+                break
+            case .idle, .queued, .building, .succeeded:
+                continue
+            }
+
+            let id = queueItems[qIdx].id
+            guard let gIdx = games.firstIndex(where: { $0.id == id }) else { continue }
+
+            queueItems[qIdx].status = .queued
+            queueItems[qIdx].progress = 0
+            queueItems[qIdx].stepLabel = ""
+            queueItems[qIdx].duration = nil
+            queueItems[qIdx].startDate = nil
+            queueItems[qIdx].etaSeconds = nil
+
+            games[gIdx].status = .queued
+            games[gIdx].lastBuildDuration = nil
+            games[gIdx].log = ""
+            retriedCount += 1
+        }
+
+        guard retriedCount > 0 else { return }
         totalCount = queueItems.count
 
         if startIfIdle, !isBuilding {
@@ -1437,6 +1483,16 @@ final class BuildManager {
             .appendingPathComponent("env.txt", isDirectory: false)
     }
 
+    func hasEnvFile(for titleID: String, baseDirectory: URL? = nil) -> Bool {
+        guard let url = envFileURL(for: titleID, baseDirectory: baseDirectory),
+              FileManager.default.fileExists(atPath: url.path),
+              let content = try? String(contentsOf: url, encoding: .utf8)
+        else {
+            return false
+        }
+        return !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func readEnvFile(for titleID: String, baseDirectory: URL? = nil) throws -> String {
         guard let url = envFileURL(for: titleID, baseDirectory: baseDirectory), FileManager.default.fileExists(atPath: url.path) else {
             return ""
@@ -1445,12 +1501,25 @@ final class BuildManager {
     }
 
     func saveEnvFile(_ content: String, for titleID: String, baseDirectory: URL? = nil) throws {
+        if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try deleteEnvFile(for: titleID, baseDirectory: baseDirectory)
+            return
+        }
         guard let url = envFileURL(for: titleID, baseDirectory: baseDirectory) else {
             return
         }
         let dirURL = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
         try content.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func deleteEnvFile(for titleID: String, baseDirectory: URL? = nil) throws {
+        guard let url = envFileURL(for: titleID, baseDirectory: baseDirectory),
+              FileManager.default.fileExists(atPath: url.path)
+        else {
+            return
+        }
+        try FileManager.default.removeItem(at: url)
     }
 
     static let defaultCustomBuildScriptTemplate = """
@@ -1847,7 +1916,7 @@ final class BuildManager {
                     }
                     try fm.copyItem(at: sourceURL, to: destURL)
                     try fm.removeItem(at: sourceURL)
-                    logs.append("Deployed \(appName).app → 📁 \(destURL.path)\n\n\n")
+                    logs.append("Deployed \(appName).app → 📁 \(destURL.path)\n")
                 } catch {
                     logs.append("Failed to deploy \(appName).app: \(error.localizedDescription)\n")
                 }

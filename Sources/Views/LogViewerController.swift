@@ -40,8 +40,30 @@ enum LogFormatter {
         pattern: #"^.*\bnote:.*$"#,
         options: [.anchorsMatchLines, .caseInsensitive]
     )
+    private static let timestampRegex = try? NSRegularExpression(
+        pattern: #"^\[\d{2}:\d{2}:\d{2}\]"#,
+        options: [.anchorsMatchLines]
+    )
     private static let runningCmdRegex = try? NSRegularExpression(
         pattern: #"^(Running:\s+)(.+)$"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let pathRegex = try? NSRegularExpression(
+        pattern: #"(?<=[\s:=→(])(?:/Volumes/|/Users/|~/Library/)[^\s;),]+"#
+    )
+    private static let metadataKeyRegex = try? NSRegularExpression(
+        pattern: #"(?:^|\[\d{2}:\d{2}:\d{2}\]\s+|;\s*)([A-Za-z][A-Za-z0-9 ]{1,24}(?:\s*\([^)]+\))?:)(?=\s)"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let inlineFlagRegex = try? NSRegularExpression(
+        pattern: #"(?<!\S)(?:--[a-z0-9-]+|DM_[A-Z0-9_]+=<[^>]+>)"#
+    )
+    private static let stepHeaderRegex = try? NSRegularExpression(
+        pattern: #"^(\[\d+/\d+\])\s+(.+)$"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let stepCheckRegex = try? NSRegularExpression(
+        pattern: #"^(✓)\s+(\[\d+\])\s+(.+?)(?:\s+(\(\d+[hms][^)]*\)))?$"#,
         options: [.anchorsMatchLines]
     )
     private static let stepBracketRegex = try? NSRegularExpression(
@@ -54,6 +76,13 @@ enum LogFormatter {
     private static let deployedRegex = try? NSRegularExpression(
         pattern: #"^Deployed\s+.+$"#,
         options: [.anchorsMatchLines]
+    )
+    private static let autoCleanedRegex = try? NSRegularExpression(
+        pattern: #"^Auto-cleaned\s+.*$"#,
+        options: [.anchorsMatchLines]
+    )
+    private static let freedSizeRegex = try? NSRegularExpression(
+        pattern: #"\(freed [^)]+\)"#
     )
 
     static func stripANSI(_ text: String) -> String {
@@ -214,10 +243,49 @@ enum LogFormatter {
         let fullRange = NSRange(location: 0, length: (plain as NSString).length)
         guard fullRange.length > 0 else { return }
 
+        let stepParagraphStyle = NSMutableParagraphStyle()
+        stepParagraphStyle.lineHeightMultiple = 1.22
+        stepParagraphStyle.paragraphSpacingBefore = 6
+
+        let bannerParagraphStyle = NSMutableParagraphStyle()
+        bannerParagraphStyle.lineHeightMultiple = 1.22
+        bannerParagraphStyle.paragraphSpacingBefore = 4
+        bannerParagraphStyle.paragraphSpacing = 4
+
+        if let regex = timestampRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: match.range)
+            }
+        }
+
+        if let regex = pathRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: match.range)
+            }
+        }
+
+        if let regex = metadataKeyRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                    .font: boldFont,
+                ], range: match.range(at: 1))
+            }
+        }
+
+        if let regex = inlineFlagRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.controlAccentColor,
+                    .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.08),
+                ], range: match.range)
+            }
+        }
+
         if let regex = runningCmdRegex {
             for match in regex.matches(in: plain, range: fullRange) {
-                attributed.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: match.range(at: 1))
-                attributed.addAttribute(.font, value: boldFont, range: match.range(at: 2))
+                attributed.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: match.range(at: 1))
+                attributed.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: match.range(at: 2))
             }
         }
 
@@ -230,12 +298,39 @@ enum LogFormatter {
             }
         }
 
+        if let regex = stepHeaderRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttribute(.paragraphStyle, value: stepParagraphStyle, range: match.range)
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.controlAccentColor,
+                    .font: boldFont,
+                ], range: match.range(at: 1))
+                attributed.addAttribute(.font, value: boldFont, range: match.range(at: 2))
+            }
+        }
+
         if let regex = checkMarkRegex {
             for match in regex.matches(in: plain, range: fullRange) {
                 attributed.addAttributes([
                     .foregroundColor: NSColor.systemGreen,
                     .font: boldFont,
                 ], range: match.range)
+            }
+        }
+
+        if let regex = stepCheckRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.systemGreen,
+                    .font: boldFont,
+                ], range: match.range(at: 1))
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                    .font: boldFont,
+                ], range: match.range(at: 2))
+                if match.range(at: 4).location != NSNotFound {
+                    attributed.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: match.range(at: 4))
+                }
             }
         }
 
@@ -273,6 +368,20 @@ enum LogFormatter {
             }
         }
 
+        if let regex = autoCleanedRegex {
+            for match in regex.matches(in: plain, range: fullRange) {
+                attributed.addAttributes([
+                    .foregroundColor: NSColor.systemTeal,
+                    .backgroundColor: NSColor.systemTeal.withAlphaComponent(0.08),
+                ], range: match.range)
+                if let sizeRegex = freedSizeRegex {
+                    for sizeMatch in sizeRegex.matches(in: plain, range: match.range) {
+                        attributed.addAttribute(.font, value: boldFont, range: sizeMatch.range)
+                    }
+                }
+            }
+        }
+
         if let regex = bannerRegex {
             let nsPlain = plain as NSString
             for match in regex.matches(in: plain, range: fullRange) {
@@ -290,6 +399,7 @@ enum LogFormatter {
                     .font: boldFont,
                     .foregroundColor: tint,
                     .backgroundColor: tint.withAlphaComponent(0.10),
+                    .paragraphStyle: bannerParagraphStyle,
                 ], range: match.range)
             }
         }

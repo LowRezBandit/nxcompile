@@ -1,21 +1,36 @@
 import SwiftUI
 
 struct MetadataPill: View {
-    let icon: String
+    var icon: String?
     let text: String
     var tint: Color = .secondary
+    var tintedForeground = false
+    var tintedBackground = false
+    var isInteractive = false
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.caption2)
-                .foregroundStyle(tint)
+            if let icon {
+                Image(systemName: icon)
+                    .font(.caption2)
+                    .foregroundStyle(tint)
+            }
             Text(text)
                 .font(.caption.weight(.medium))
+                .foregroundStyle(tintedForeground ? tint : .primary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(Color.secondary.opacity(0.12), in: Capsule())
+        .background(
+            tintedBackground ? tint.opacity(0.14) : Color.secondary.opacity(0.12),
+            in: Capsule()
+        )
+        .overlay {
+            if isInteractive {
+                Capsule()
+                    .strokeBorder(tint.opacity(0.28), lineWidth: 0.75)
+            }
+        }
     }
 }

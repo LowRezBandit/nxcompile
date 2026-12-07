@@ -330,6 +330,16 @@ struct EnvFileTests {
         let sample = "MVK_CONFIG_LOG_LEVEL=0\nNX_SOME_FLAG=1\n"
         try manager.saveEnvFile(sample, for: "0100300012F2A000", baseDirectory: tempRoot)
         #expect(try manager.readEnvFile(for: "0100300012F2A000", baseDirectory: tempRoot) == sample)
+        #expect(manager.hasEnvFile(for: "0100300012F2A000", baseDirectory: tempRoot))
+
+        // Saving whitespace-only removes env.txt
+        try manager.saveEnvFile("  \n\t ", for: "0100300012F2A000", baseDirectory: tempRoot)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(!manager.hasEnvFile(for: "0100300012F2A000", baseDirectory: tempRoot))
+
+        // An empty env.txt created externally is treated as absent
+        try " \n ".write(to: url, atomically: true, encoding: .utf8)
+        #expect(!manager.hasEnvFile(for: "0100300012F2A000", baseDirectory: tempRoot))
     }
 }
 
@@ -836,5 +846,42 @@ struct CustomBuildScriptTests {
         let outputOnly = BuildManager.volumeSpaceInfo(sourcesURL: nil, outputURL: outputDir)
         #expect(outputOnly.count == 1)
         #expect(outputOnly.first?.roleLabel == "Output")
+    }
+
+    @Test("retryAllIncompleteQueueItems re-queues failed, cancelled, and stopped items in place")
+    @MainActor
+    func retryAllIncompleteQueueItems() {
+        let games = [
+            GameEntry(id: "g1", name: "Game 1", folderURL: URL(fileURLWithPath: "/tmp/g1"), sourcePackages: [], hasSwitch2Source: false, status: .succeeded, lastBuildDuration: 12, log: "ok"),
+            GameEntry(id: "g2", name: "Game 2", folderURL: URL(fileURLWithPath: "/tmp/g2"), sourcePackages: [], hasSwitch2Source: false, status: .failed(1), lastBuildDuration: 5, log: "err"),
+            GameEntry(id: "g3", name: "Game 3", folderURL: URL(fileURLWithPath: "/tmp/g3"), sourcePackages: [], hasSwitch2Source: false, status: .cancelled, lastBuildDuration: 3, log: "cancel"),
+            GameEntry(id: "g4", name: "Game 4", folderURL: URL(fileURLWithPath: "/tmp/g4"), sourcePackages: [], hasSwitch2Source: false, status: .stopped, lastBuildDuration: 2, log: "stop"),
+        ]
+        let manager = BuildManager(previewGames: games)
+        manager.queueItems = [
+            BuildQueueItem(id: "g1", gameName: "Game 1", status: .succeeded, progress: 1.0, stepLabel: "Done", duration: 12),
+            BuildQueueItem(id: "g2", gameName: "Game 2", status: .failed(1), progress: 0.5, stepLabel: "Shaders", duration: 5),
+            BuildQueueItem(id: "g3", gameName: "Game 3", status: .cancelled, progress: 0.2, stepLabel: "Unpack", duration: 3),
+            BuildQueueItem(id: "g4", gameName: "Game 4", status: .stopped, progress: 0.1, stepLabel: "Stopped", duration: 2),
+        ]
+
+        #expect(manager.hasRetryableQueueItems)
+
+        manager.retryAllIncompleteQueueItems(startIfIdle: false)
+
+        #expect(manager.queueItems.map(\.id) == ["g1", "g2", "g3", "g4"])
+        #expect(manager.queueItems[0].status == .succeeded)
+        #expect(manager.queueItems[1].status == .queued)
+        #expect(manager.queueItems[1].progress == 0)
+        #expect(manager.queueItems[1].stepLabel.isEmpty)
+        #expect(manager.queueItems[1].duration == nil)
+        #expect(manager.queueItems[2].status == .queued)
+        #expect(manager.queueItems[3].status == .queued)
+        #expect(manager.games[0].log == "ok")
+        #expect(manager.games[1].status == .queued)
+        #expect(manager.games[1].log.isEmpty)
+        #expect(manager.games[2].status == .queued)
+        #expect(manager.games[3].status == .queued)
+        #expect(!manager.hasRetryableQueueItems)
     }
 }

@@ -17,21 +17,24 @@ enum DesignSurface {
     static let panelChrome = Color(nsColor: .controlBackgroundColor)
 }
 
-struct PanelHeader<Trailing: View>: View {
+struct PanelHeader<LeadingAccessory: View, Trailing: View>: View {
     let title: String
     let systemImage: String
     var badgeCount: Int?
+    @ViewBuilder var leadingAccessory: () -> LeadingAccessory
     @ViewBuilder var trailing: () -> Trailing
 
     init(
         title: String,
         systemImage: String,
         badgeCount: Int? = nil,
+        @ViewBuilder leadingAccessory: @escaping () -> LeadingAccessory,
         @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
     ) {
         self.title = title
         self.systemImage = systemImage
         self.badgeCount = badgeCount
+        self.leadingAccessory = leadingAccessory
         self.trailing = trailing
     }
 
@@ -54,6 +57,8 @@ struct PanelHeader<Trailing: View>: View {
                         .padding(.vertical, 1)
                         .background(Color.secondary.opacity(0.14), in: Capsule())
                 }
+
+                leadingAccessory()
             }
             .accessibilityElement(children: .combine)
 
@@ -65,6 +70,23 @@ struct PanelHeader<Trailing: View>: View {
         .padding(.vertical, 6)
         .frame(minHeight: 36)
         .background(DesignSurface.panelChrome)
+    }
+}
+
+extension PanelHeader where LeadingAccessory == EmptyView {
+    init(
+        title: String,
+        systemImage: String,
+        badgeCount: Int? = nil,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+    ) {
+        self.init(
+            title: title,
+            systemImage: systemImage,
+            badgeCount: badgeCount,
+            leadingAccessory: { EmptyView() },
+            trailing: trailing
+        )
     }
 }
 

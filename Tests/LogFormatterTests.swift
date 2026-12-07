@@ -107,4 +107,39 @@ struct LogFormatterTests {
         #expect(diag.title == "Build Failed (exit 2)")
         #expect(diag.detailLine == "error: Metal shader compilation failed at pass 3")
     }
+
+    @Test("attributedString polishes timestamps, steps, commands, flags, and auto-clean lines")
+    func polishedLogHierarchy() {
+        let raw = """
+        Running: python3 scripts/build_ipa_from_nsp.py /Volumes/Games/Demo --platform mac-app
+        [06:05:04] game profile: 0400486024DEC000
+        [5/7] Mac shaders
+        [06:11:18] building all shaders; --seen-shaders builds only seen shaders
+        ✓ [5] Mac shaders: 42,847 of 42,847 shaders ready (42m 32s)
+        Auto-cleaned build folders (freed 65.44 GB): 0400486024DEC000_build
+        """
+        let result = LogFormatter.attributedString(for: raw, fontSize: 11.5)
+        let nsString = result.attributed.string as NSString
+        let boldFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+
+        let runningLoc = nsString.range(of: "Running:").location
+        let cmdLoc = nsString.range(of: "python3").location
+        let timestampLoc = nsString.range(of: "[06:05:04]").location
+        let stepBadgeLoc = nsString.range(of: "[5/7]").location
+        let stepTitleLoc = nsString.range(of: "Mac shaders").location
+        let flagLoc = nsString.range(of: "--seen-shaders").location
+        let durationLoc = nsString.range(of: "(42m 32s)").location
+        let autoCleanLoc = nsString.range(of: "Auto-cleaned").location
+        let freedLoc = nsString.range(of: "(freed 65.44 GB)").location
+
+        #expect((result.attributed.attribute(.foregroundColor, at: runningLoc, effectiveRange: nil) as? NSColor) == NSColor.tertiaryLabelColor)
+        #expect((result.attributed.attribute(.foregroundColor, at: cmdLoc, effectiveRange: nil) as? NSColor) == NSColor.secondaryLabelColor)
+        #expect((result.attributed.attribute(.foregroundColor, at: timestampLoc, effectiveRange: nil) as? NSColor) == NSColor.tertiaryLabelColor)
+        #expect((result.attributed.attribute(.foregroundColor, at: stepBadgeLoc, effectiveRange: nil) as? NSColor) == NSColor.controlAccentColor)
+        #expect((result.attributed.attribute(.font, at: stepTitleLoc, effectiveRange: nil) as? NSFont) == boldFont)
+        #expect((result.attributed.attribute(.foregroundColor, at: flagLoc, effectiveRange: nil) as? NSColor) == NSColor.controlAccentColor)
+        #expect((result.attributed.attribute(.foregroundColor, at: durationLoc, effectiveRange: nil) as? NSColor) == NSColor.secondaryLabelColor)
+        #expect((result.attributed.attribute(.foregroundColor, at: autoCleanLoc, effectiveRange: nil) as? NSColor) == NSColor.systemTeal)
+        #expect((result.attributed.attribute(.font, at: freedLoc, effectiveRange: nil) as? NSFont) == boldFont)
+    }
 }

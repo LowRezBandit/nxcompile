@@ -14,51 +14,64 @@ struct BuildQueueView: View {
             PanelHeader(
                 title: "Build Queue",
                 systemImage: "list.bullet.rectangle",
-                badgeCount: manager.queueItems.isEmpty ? nil : manager.queueItems.count
-            ) {
-                if manager.isBuilding, !manager.queueItems.isEmpty {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let totalElapsed = manager.queueStartDate.map { context.date.timeIntervalSince($0) } ?? 0
-                        Text("· \(activeCount) remaining · \(manager.formatDuration(totalElapsed))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .layoutPriority(-1)
-                    }
-                }
-
-                if manager.hasFinishedQueueItems {
-                    Menu("Clear") {
-                        Button("Clear Succeeded") {
-                            manager.clearSucceededQueueItems()
-                        }
-                        .disabled(!manager.hasSucceededQueueItems)
-
-                        Button("Clear All Finished") {
-                            manager.clearFinishedQueueItems()
+                badgeCount: manager.queueItems.isEmpty ? nil : manager.queueItems.count,
+                leadingAccessory: {
+                    if manager.isBuilding, !manager.queueItems.isEmpty {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            let totalElapsed = manager.queueStartDate.map { context.date.timeIntervalSince($0) } ?? 0
+                            Text("· \(activeCount) remaining · Elapsed \(manager.formatDuration(totalElapsed))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .layoutPriority(-1)
+                                .help("Total elapsed time for this build queue")
                         }
                     }
-                    .menuStyle(.borderedButton)
+                },
+                trailing: {
+                    if !manager.isBuilding, manager.hasRetryableQueueItems {
+                        Button("Retry All") {
+                            manager.retryAllIncompleteQueueItems()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize()
+                        .help("Retry all failed, cancelled, and stopped items in the queue")
+                    }
+
+                    if manager.hasFinishedQueueItems {
+                        Menu("Clear") {
+                            Button("Clear Succeeded") {
+                                manager.clearSucceededQueueItems()
+                            }
+                            .disabled(!manager.hasSucceededQueueItems)
+
+                            Button("Clear All Finished") {
+                                manager.clearFinishedQueueItems()
+                            }
+                        }
+                        .menuStyle(.borderedButton)
+                        .controlSize(.small)
+                        .fixedSize()
+                        .help("Clear finished items from the build queue")
+                    }
+
+                    Button("Cancel All") {
+                        if manager.isBuilding {
+                            showCancelAllConfirm = true
+                        } else {
+                            manager.cancelAllBuilds()
+                        }
+                    }
+                    .tint(.red)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .fixedSize()
-                    .help("Clear finished items from the build queue")
+                    .disabled(!manager.hasQueuedOrBuildingItems)
                 }
-
-                Button("Cancel All") {
-                    if manager.isBuilding {
-                        showCancelAllConfirm = true
-                    } else {
-                        manager.cancelAllBuilds()
-                    }
-                }
-                .tint(.red)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .fixedSize()
-                .disabled(!manager.hasQueuedOrBuildingItems)
-            }
+            )
 
             Divider()
 
@@ -242,17 +255,19 @@ private struct BuildQueueRow: View {
                         if item.status == .building, let start = item.startDate {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 let elapsed = manager.formatDuration(context.date.timeIntervalSince(start))
-                                let etaText = item.etaSeconds.map { " · ETA \(manager.formatDuration($0))" } ?? ""
-                                Text("\(elapsed)\(etaText)")
+                                let etaText = item.etaSeconds.map { " · ~\(manager.formatDuration($0)) left" } ?? ""
+                                Text("Elapsed \(elapsed)\(etaText)")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .fixedSize()
+                                    .help("Current build elapsed time and estimated time remaining")
                             }
                         } else if let duration = item.duration {
                             Text(manager.formatDuration(duration))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .fixedSize()
+                                .help("Build duration")
                         }
 
                         if item.status == .building {
