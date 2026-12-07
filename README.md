@@ -22,7 +22,7 @@ Turn your Switch library into native macOS apps—without the CLI friction.
 
 ## Stop Wrestling CLI Commands. Start Building.
 
-**[nxnative](https://github.com/seedds/nxnative)** makes running Switch games natively on Apple Silicon possible—**nxCompile** makes managing a whole library effortless. Instead of manually tracking update versions, hunting down hidden `nxnative` folders, or re-running terminal commands when a build fails, point nxCompile at your Switch library and build clean, double-clickable macOS `.app` games in minutes.
+**[nxnative](https://github.com/seedds/nxnative)** makes running Switch games natively on Apple Silicon possible—**nxCompile** makes managing a whole library effortless. Instead of manually tracking update versions, hunting down hidden `nxnative` folders, or re-running terminal commands when a build fails, point nxCompile at your Switch library and build macOS `.app` games in minutes.
 
 Built for anyone who want one-click convenience by default and full under-the-hood control when a game needs custom tweaks.
 
@@ -42,7 +42,7 @@ nxCompile detects Switch 1 and Switch 2 titles automatically, passes the right f
 
 ### Batch Queue & Live Stage Logs
 
-Queue a single game or compile your entire library overnight with pause, cancel, retry, and resume support. Follow stage-by-stage progress and ETA estimates in real time, filter color-coded logs to warnings or errors in one click, and jump straight to the failing step.
+Queue a single game or compile your entire library overnight with cancel and retry support. Follow stage-by-stage progress and ETA estimates in real time, filter color-coded logs to warnings or errors in one click, and jump straight to the failing step.
 
 <p align="center">
   <img src="docs/screenshots/build-queue.png" alt="Batch Build Queue and Live Logs" width="85%" />
@@ -52,9 +52,9 @@ Queue a single game or compile your entire library overnight with pause, cancel,
 
 When a title needs more than the default pipeline, you never have to leave the app:
 
-* **Inline `env.txt` & `build.sh` Editors:** Create, edit, and reveal per-game `nxnative` environment overrides or custom shell pipelines right inside nxCompile—with executable permissions (`chmod +x`) handled automatically.
-* **Custom `build.sh` Overrides:** Need IPS patches, 60 FPS mods, or custom pre/post-processing? Drop a `build.sh` into any game folder to take over the build (see the [Animal Crossing: New Horizons 60fps example](docs/demo-build.sh)).
-* **Built-in Compatibility Notes:** Read per-title `nxnative` `readme.md` instructions side-by-side with your library without repo diving, customize output `.app` names, or override Title IDs before compiling.
+- **Inline `env.txt` & `build.sh` Editors:** Create, edit, and reveal per-game `nxnative` environment overrides or custom shell pipelines right inside nxCompile—with executable permissions (`chmod +x`) handled automatically.
+- **Custom `build.sh` Overrides:** Need IPS patches, 60 FPS mods, or custom pre/post-processing? Drop a `build.sh` into any game folder to take over the build (see the [Animal Crossing: New Horizons 60fps example](docs/demo-build.sh)).
+- **Built-in Compatibility Notes:** Read per-title `nxnative` `readme.md` instructions side-by-side with your library without repo diving, customize output `.app` names, or override Title IDs before compiling.
 
 <p align="center">
   <img src="docs/screenshots/env-editor.png" alt="Built-in env.txt and build.sh Editor" width="85%" />
