@@ -587,4 +587,172 @@ struct CustomBuildScriptTests {
         #expect(args.contains("json"))
         #expect(args.suffix(2) == ["--mac-sign", "nxnative-local"])
     }
+
+    @Test("Post-build work folder cleanup defaults to Keep and respects per-game overrides")
+    @MainActor
+    func postBuildCleanupPolicyAndOverrides() {
+        let game = GameEntry(
+            id: "CleanupTestGame",
+            name: "CleanupTestGame",
+            folderURL: URL(fileURLWithPath: "/tmp/CleanupTestGame"),
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        #expect(manager.deleteWorkFoldersAfterBuild == false)
+        #expect(manager.workFolderCleanupOverride(for: game.id) == .useDefault)
+        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == false)
+
+        manager.setWorkFolderCleanupOverride(.delete, for: game.id)
+        #expect(manager.workFolderCleanupOverride(for: game.id) == .delete)
+        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == true)
+
+        manager.deleteWorkFoldersAfterBuild = true
+        manager.setWorkFolderCleanupOverride(.useDefault, for: game.id)
+        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == true)
+
+        manager.setWorkFolderCleanupOverride(.keep, for: game.id)
+        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == false)
+
+        manager.resetPathsToDefaults()
+        #expect(manager.deleteWorkFoldersAfterBuild == false)
+        #expect(manager.workFolderCleanupOverride(for: game.id) == .useDefault)
+        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == false)
+    }
+
+    @Test("removeWorkFolders deletes folders and reports freed bytes")
+    func removeWorkFoldersReportsFreedBytes() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxcompile-workfolder-test-\(UUID().uuidString)")
+        let buildFolder = tempRoot.appendingPathComponent("Test_build")
+        try fm.createDirectory(at: buildFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let payload = Data(repeating: 0x41, count: 4096)
+        try payload.write(to: buildFolder.appendingPathComponent("artifact.bin"))
+
+        let result = BuildManager.removeWorkFolders([buildFolder])
+        #expect(result.removed == ["Test_build"])
+        #expect(result.errors.isEmpty)
+        #expect(result.freedBytes >= 4096)
+        #expect(!fm.fileExists(atPath: buildFolder.path))
+    }
+
+    @Test("computeLibraryDiskUsage caches per-game usage and aggregates totals")
+    @MainActor
+    func libraryDiskUsageCalculationAndCaching() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxcompile-diskusage-test-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("TestGame")
+        let workFolder = gameFolder.appendingPathComponent("TestGame_build")
+        try fm.createDirectory(at: workFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let sourceURL = gameFolder.appendingPathComponent("game.nsp")
+        try Data(repeating: 0x01, count: 2048).write(to: sourceURL)
+        try Data(repeating: 0x02, count: 4096).write(to: workFolder.appendingPathComponent("temp.bin"))
+
+        let game = GameEntry(
+            id: "DiskUsageGame",
+            name: "DiskUsageGame",
+            folderURL: gameFolder,
+            sourcePackages: [
+                SourcePackageInfo(
+                    id: "game.nsp",
+                    kinds: [.base],
+                    displayName: "game.nsp",
+                    version: nil,
+                    rawFilename: "game.nsp",
+                    titleID: nil
+                ),
+            ],
+            hasSwitch2Source: false,
+            buildInfo: [
+                BuildArtifactInfo(
+                    appName: "DiskUsageGame.app",
+                    version: "1.0.0",
+                    buildDate: Date(),
+                    commit: "abc",
+                    chain: nil,
+                    sizeBytes: 8192
+                ),
+            ],
+            workFolders: [workFolder]
+        )
+
+        let manager = BuildManager(previewGames: [game])
+        let fast = manager.cachedLibraryDiskUsage()
+        #expect(fast.builtBytes == 8192)
+        #expect(fast.sourceBytes == 0)
+
+        let total = await manager.computeLibraryDiskUsage { _ in }
+        #expect(total.builtBytes == 8192)
+        #expect(total.sourceBytes == 2048)
+        #expect(total.workBytes >= 4096)
+        #expect(total.reclaimableBytes == total.workBytes)
+        let expectedTotal = total.builtBytes + total.sourceBytes + total.workBytes
+        #expect(total.totalBytes == expectedTotal)
+        #expect(manager.diskUsageCache[game.id] != nil)
+    }
+
+    @Test("enqueueGames uses effectiveAppName from appNameOverrides for queue items and toast")
+    @MainActor
+    func enqueueGamesUsesAppNameOverride() {
+        let game = GameEntry(
+            id: "0100123000000000",
+            name: "Super Mario Galaxy 1 + 2",
+            folderURL: URL(fileURLWithPath: "/tmp/SMG"),
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game])
+        manager.setAppNameOverride("Super Mario Galaxy 1", for: game.id)
+
+        _ = manager.enqueueGames(ids: [game.id], clearCheckboxes: false, startIfIdle: false)
+        #expect(manager.queueItems.first?.gameName == "Super Mario Galaxy 1")
+        #expect(manager.queueToast?.message.contains("Super Mario Galaxy 1") == true)
+    }
+
+    @Test("refreshBuildInfo preserves built app matched by DMTitleID after renaming")
+    @MainActor
+    func refreshBuildInfoMatchesByDMTitleIDAfterRename() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxcompile-refresh-tid-\(UUID().uuidString)")
+        let outputRoot = tempRoot.appendingPathComponent("Output")
+        let gameFolder = tempRoot.appendingPathComponent("SMG")
+        let oldAppURL = outputRoot.appendingPathComponent("Super Mario Galaxy 1 + 2/Super Mario Galaxy 1 + 2.app")
+        let contentsURL = oldAppURL.appendingPathComponent("Contents")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: contentsURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let plist: [String: Any] = [
+            "CFBundleDisplayName": "Super Mario Galaxy 1 + 2",
+            "CFBundleShortVersionString": "1.0.0",
+            "DMTitleID": "0100123000000000",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: contentsURL.appendingPathComponent("Info.plist"))
+
+        let game = GameEntry(
+            id: "0100123000000000",
+            name: "Super Mario Galaxy 1 + 2",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            detectedTitleID: "0100123000000000",
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game])
+        manager.outputMode = .custom
+        manager.customGamesRootPath = outputRoot.path
+        manager.games = [game]
+        manager.setAppNameOverride("Super Mario Galaxy 1", for: game.id)
+
+        await manager.refreshBuildInfo(for: game.id)
+
+        let updated = try #require(manager.games.first(where: { $0.id == game.id }))
+        #expect(updated.builtAppURLs.map(\.standardizedFileURL) == [oldAppURL.standardizedFileURL])
+        #expect(updated.buildInfo.count == 1)
+    }
 }

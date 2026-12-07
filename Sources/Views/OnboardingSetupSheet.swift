@@ -66,6 +66,24 @@ struct OnboardingSetupSheet: View {
                         }
                     }
 
+                    VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                        Text("Build Folders After Build")
+                            .font(.callout.weight(.medium))
+
+                        Picker("Build Folders After Build", selection: $manager.deleteWorkFoldersAfterBuild) {
+                            Text("Keep (Default)").tag(false)
+                            Text("Delete Automatically").tag(true)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Build folders after build")
+                        .accessibilityHint("Choose whether to keep or automatically delete intermediate build folders after a successful build")
+
+                        Text("Keep intermediate *_build / *_survey folders for faster rebuilds, or delete them automatically after a successful build to save disk space. Failed builds always keep folders.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
                     pathPickerRow(
                         title: "nxnative Repository Folder",
                         subtitle: "Local nxnative clone containing the latest build scripts and templates",

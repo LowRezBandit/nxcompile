@@ -18,15 +18,12 @@ struct GameContextMenu: View {
             Button("Uncheck Selected (\(highlighted.count))") {
                 manager.setChecked(false, for: highlighted)
             }
-
-            Divider()
+        } else {
+            GameMenuActions(
+                game: game,
+                manager: manager,
+                includeBuildAction: true
+            )
         }
-
-        GameMenuActions(
-            game: game,
-            manager: manager,
-            includeBuildAction: true,
-            showDisabledPlaceholders: true
-        )
     }
 }

@@ -94,6 +94,20 @@ struct GameHeaderCard: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                         .help(toolchainTooltip(for: info))
+
+                                    if index < builtApps.count {
+                                        let appURL = builtApps[index]
+                                        Button {
+                                            manager.revealInFinder(appURL)
+                                        } label: {
+                                            Image(systemName: "arrow.up.forward.app")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Reveal \(appURL.lastPathComponent) in Finder")
+                                        .accessibilityLabel("Reveal \(appURL.lastPathComponent) in Finder")
+                                    }
                                 }
                                 .frame(minHeight: 22, alignment: .leading)
                             }
@@ -103,10 +117,25 @@ struct GameHeaderCard: View {
                     Divider()
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Source Files")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
+                        HStack(spacing: DesignSpacing.xs) {
+                            Text("Source Files")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(.uppercase)
+
+                            Spacer()
+
+                            Button {
+                                manager.revealInFinder(game.folderURL)
+                            } label: {
+                                Label("Reveal in Finder", systemImage: "folder")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Reveal source folder in Finder")
+                            .accessibilityLabel("Reveal source folder in Finder")
+                        }
 
                         if game.sourcePackages.isEmpty {
                             if game.customBuildScriptURL != nil {
@@ -450,6 +479,20 @@ struct GameHeaderCard: View {
             .accessibilityLabel("Edit custom build.sh")
         }
 
+        if let effectiveTitleID,
+           let envURL = manager.envFileURL(for: effectiveTitleID),
+           FileManager.default.fileExists(atPath: envURL.path)
+        {
+            Button {
+                manager.pendingEnvEditorGame = game
+            } label: {
+                MetadataPill(icon: "slider.horizontal.3", text: "env.txt", tint: .teal)
+            }
+            .buttonStyle(.plain)
+            .help("Custom env.txt override configured — click to edit")
+            .accessibilityLabel("Edit env.txt override")
+        }
+
         HStack(spacing: DesignSpacing.xs) {
             Button {
                 titleIDDraft = manager.titleIDOverrides[game.id] ?? game.detectedTitleID ?? ""
@@ -493,6 +536,22 @@ struct GameHeaderCard: View {
         }
 
         readmePill(titleID: effectiveTitleID)
+
+        if !game.workFolders.isEmpty {
+            let wfCount = game.workFolders.count
+            Button {
+                showTechnicalDetailsPopover = true
+            } label: {
+                MetadataPill(
+                    icon: "folder.fill",
+                    text: "\(wfCount) build \(wfCount == 1 ? "folder" : "folders")",
+                    tint: .secondary
+                )
+            }
+            .buttonStyle(.plain)
+            .help("Leftover *_build / *_survey folders on disk — click to inspect or delete")
+            .accessibilityLabel("\(wfCount) build \(wfCount == 1 ? "folder" : "folders") on disk")
+        }
     }
 
     @ViewBuilder
@@ -605,12 +664,38 @@ struct GameHeaderCard: View {
                 .help(manager.isBuilding ? "Add \(manager.effectiveAppName(for: game)) to the build queue" : "Build \(manager.effectiveAppName(for: game))")
             }
 
+            if builtApps.count == 1, let appURL = builtApps.first {
+                Button {
+                    manager.launchApp(at: appURL)
+                } label: {
+                    Label("Launch", systemImage: "play.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Launch \(appURL.deletingPathExtension().lastPathComponent)")
+                .accessibilityLabel("Launch \(appURL.deletingPathExtension().lastPathComponent)")
+            } else if builtApps.count > 1 {
+                Menu {
+                    ForEach(builtApps, id: \.self) { appURL in
+                        Button(appURL.deletingPathExtension().lastPathComponent) {
+                            manager.launchApp(at: appURL)
+                        }
+                    }
+                } label: {
+                    Label("Launch", systemImage: "play.fill")
+                }
+                .menuStyle(.borderedButton)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Launch built .app")
+                .accessibilityLabel("Launch built .app")
+            }
+
             Menu {
                 GameMenuActions(
                     game: game,
                     manager: manager,
-                    includeBuildAction: false,
-                    showDisabledPlaceholders: false
+                    includeBuildAction: false
                 )
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -704,10 +789,10 @@ private struct GameTechnicalDetailsPopover: View {
 
             detailSection("Disk Usage") {
                 let builtBytes = game.buildInfo.compactMap(\.sizeBytes).reduce(0, +)
-                if builtBytes > 0 {
-                    detailRow("Built .app", value: manager.formatBytes(builtBytes))
-                }
                 if isCalculatingDiskUsage {
+                    if builtBytes > 0 {
+                        detailRow("Built .app", value: manager.formatBytes(builtBytes))
+                    }
                     HStack(spacing: DesignSpacing.xs) {
                         ProgressView()
                             .controlSize(.small)
@@ -716,16 +801,34 @@ private struct GameTechnicalDetailsPopover: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
+                    let gameUsage = GameDiskUsage(
+                        builtBytes: builtBytes,
+                        sourceBytes: sourceFilesBytes ?? 0,
+                        workBytes: workFoldersBytes ?? 0
+                    )
+                    if gameUsage.totalBytes > 0 {
+                        DiskUsageBarView(
+                            usage: gameUsage,
+                            formatBytes: { manager.formatBytes($0) },
+                            showLegend: false,
+                            barHeight: 8
+                        )
+                        .padding(.bottom, DesignSpacing.xs)
+                    }
+                    if builtBytes > 0 {
+                        detailRow("Built .app", value: manager.formatBytes(builtBytes), dotColor: DiskUsageBarView.builtColor)
+                    }
                     if let sourceFilesBytes {
-                        detailRow("Source Files", value: manager.formatBytes(sourceFilesBytes))
+                        detailRow("Source Files", value: manager.formatBytes(sourceFilesBytes), dotColor: DiskUsageBarView.sourceColor)
                     }
                     let wfCount = game.workFolders.count
                     let wfSize = workFoldersBytes.map { " (\(manager.formatBytes($0)))" } ?? ""
-                    detailRow("Build Folders", value: wfCount == 0 ? "None" : "\(wfCount)\(wfSize)")
+                    buildFoldersRow(value: wfCount == 0 ? "None" : "\(wfCount)\(wfSize)", canDelete: wfCount > 0)
                 }
             }
 
             detailSection("Paths & Configuration") {
+                postBuildCleanupRow
                 envRow
                 customBuildScriptRow
                 pathRow("Source Folder", url: game.folderURL)
@@ -751,17 +854,86 @@ private struct GameTechnicalDetailsPopover: View {
         }
     }
 
-    private func detailRow(_ label: String, value: String, monospaced: Bool = false) -> some View {
+    private func detailRow(_ label: String, value: String, monospaced: Bool = false, dotColor: Color? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.sm) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 112, alignment: .leading)
+            HStack(spacing: DesignSpacing.xs) {
+                if let dotColor {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                }
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 112, alignment: .leading)
             Text(value)
                 .font(monospaced ? .caption.monospaced() : .caption)
                 .textSelection(.enabled)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func buildFoldersRow(value: String, canDelete: Bool) -> some View {
+        HStack(spacing: DesignSpacing.sm) {
+            HStack(spacing: DesignSpacing.xs) {
+                Circle()
+                    .fill(DiskUsageBarView.workColor)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text("Build Folders")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 112, alignment: .leading)
+            Text(value)
+                .font(.caption)
+                .textSelection(.enabled)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            if canDelete {
+                Button(role: .destructive) {
+                    dismiss()
+                    manager.pendingCleanFoldersGame = game
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .disabled(manager.isBuilding)
+                .help("Delete *_build / *_survey folders… (source files are not affected)")
+                .accessibilityLabel("Delete build folders")
+            }
+        }
+    }
+
+    private var postBuildCleanupRow: some View {
+        let defaultLabel = manager.deleteWorkFoldersAfterBuild ? "Default (Delete Build Folders)" : "Default (Keep Build Folders)"
+        return HStack(spacing: DesignSpacing.xs) {
+            Text("After Build")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 112, alignment: .leading)
+            Picker(
+                "Build Folders After Build",
+                selection: Binding(
+                    get: { manager.workFolderCleanupOverride(for: game.id) },
+                    set: { manager.setWorkFolderCleanupOverride($0, for: game.id) }
+                )
+            ) {
+                ForEach(PostBuildCleanupPolicy.allCases, id: \.self) { policy in
+                    Text(policy == .useDefault ? defaultLabel : policy.label).tag(policy)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
+            .help("Controls *_build / *_survey work folders after a successful build. Source files and built .app are never deleted.")
             Spacer(minLength: 0)
         }
     }
@@ -843,28 +1015,19 @@ private struct GameTechnicalDetailsPopover: View {
         let workFolders = game.workFolders
         let folderURL = game.folderURL
         let sourceFilenames = game.sourcePackages.map(\.rawFilename)
+        let builtBytes = game.buildInfo.compactMap(\.sizeBytes).reduce(0, +)
 
-        let (workTotal, sourceTotal) = await Task.detached(priority: .utility) {
-            let fm = FileManager.default
-            var workSum: Int64 = 0
-            for wf in workFolders {
-                workSum += GameScanner.directorySize(at: wf) ?? 0
-            }
-
-            var srcSum: Int64 = 0
-            for name in sourceFilenames {
-                let fileURL = folderURL.appendingPathComponent(name)
-                if let attrs = try? fm.attributesOfItem(atPath: fileURL.path),
-                   let fileSize = attrs[.size] as? Int64
-                {
-                    srcSum += fileSize
-                }
-            }
-            return (workSum > 0 ? workSum : nil, srcSum > 0 ? srcSum : nil)
+        let computed = await Task.detached(priority: .utility) {
+            BuildManager.computeDiskUsage(
+                folderURL: folderURL,
+                sourceFilenames: sourceFilenames,
+                workFolders: workFolders,
+                builtBytes: builtBytes
+            )
         }.value
 
-        workFoldersBytes = workTotal
-        sourceFilesBytes = sourceTotal
+        workFoldersBytes = computed.workBytes > 0 ? computed.workBytes : nil
+        sourceFilesBytes = computed.sourceBytes > 0 ? computed.sourceBytes : nil
         isCalculatingDiskUsage = false
     }
 }

@@ -140,6 +140,12 @@ private struct SettingsWindowAccessor: NSViewRepresentable {
 private struct GeneralSettingsTab: View {
     @Bindable var manager: BuildManager
     @State private var showResetConfirm = false
+    @State private var showCleanExistingConfirm = false
+    @State private var existingWorkFoldersBytes: Int64?
+
+    private var totalWorkFolderCount: Int {
+        manager.games.reduce(0) { $0 + $1.workFolders.count }
+    }
 
     var body: some View {
         Form {
@@ -195,6 +201,39 @@ private struct GeneralSettingsTab: View {
                         )
                     }
                 }
+
+                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                    Toggle("Delete build folders after successful build", isOn: $manager.deleteWorkFoldersAfterBuild)
+                        .disabled(manager.isBuilding)
+                        .help("Automatically remove *_build and *_survey work folders when a build succeeds")
+
+                    Text("Intermediate work folders are kept by default for faster rebuilds. Failed or cancelled builds always keep their folders for debugging. You can override this per game in Technical Details.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if totalWorkFolderCount > 0 {
+                        Button(role: .destructive) {
+                            existingWorkFoldersBytes = nil
+                            showCleanExistingConfirm = true
+                            let folders = manager.games.flatMap(\.workFolders)
+                            Task.detached(priority: .utility) {
+                                let total = BuildManager.workFoldersSizeBytes(for: folders)
+                                await MainActor.run {
+                                    existingWorkFoldersBytes = total
+                                }
+                            }
+                        } label: {
+                            Label(
+                                "Delete Existing Build Folders (\(totalWorkFolderCount))…",
+                                systemImage: "folder.badge.minus"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(manager.isBuilding)
+                        .padding(.top, DesignSpacing.xs)
+                    }
+                }
             }
 
             Section {
@@ -229,6 +268,19 @@ private struct GeneralSettingsTab: View {
             Text(
                 "This resets Save Built Apps To back to Applications and clears your custom Game Sources, NXNative, Keys, Signing, and Tool Folder settings."
             )
+        }
+        .confirmationDialog(
+            "Delete all existing build folders?",
+            isPresented: $showCleanExistingConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Permanently", role: .destructive) {
+                manager.cleanAllBuildFolders()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let sizeText = existingWorkFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" } ?? " (calculating size…)"
+            Text("This will permanently delete \(totalWorkFolderCount) *_build / *_survey folder(s)\(sizeText) across all games to free disk space. They will be recreated on the next build.")
         }
     }
 }

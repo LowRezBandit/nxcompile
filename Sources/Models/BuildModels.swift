@@ -311,6 +311,42 @@ enum BuildOutputMode: String, CaseIterable {
     }
 }
 
+enum PostBuildCleanupPolicy: String, CaseIterable {
+    case useDefault
+    case keep
+    case delete
+
+    var label: String {
+        switch self {
+        case .useDefault: "Default"
+        case .keep: "Keep Build Folders"
+        case .delete: "Delete Build Folders"
+        }
+    }
+}
+
+struct GameDiskUsage: Equatable, Sendable {
+    var builtBytes: Int64 = 0
+    var sourceBytes: Int64 = 0
+    var workBytes: Int64 = 0
+
+    var totalBytes: Int64 {
+        builtBytes + sourceBytes + workBytes
+    }
+
+    var reclaimableBytes: Int64 {
+        workBytes
+    }
+
+    static func + (lhs: GameDiskUsage, rhs: GameDiskUsage) -> GameDiskUsage {
+        GameDiskUsage(
+            builtBytes: lhs.builtBytes + rhs.builtBytes,
+            sourceBytes: lhs.sourceBytes + rhs.sourceBytes,
+            workBytes: lhs.workBytes + rhs.workBytes
+        )
+    }
+}
+
 enum PreflightStatus: Equatable, Sendable {
     case passed
     case warning

@@ -7,6 +7,7 @@ struct SidebarPaneView: View {
 
     @State private var searchText = ""
     @State private var sidebarFilter: SidebarFilter = .all
+    @State private var showStoragePopover = false
     @FocusState private var isGameListFocused: Bool
 
     private var visibleGames: [GameEntry] {
@@ -335,6 +336,26 @@ struct SidebarPaneView: View {
             }
 
             Spacer()
+
+            Button {
+                showStoragePopover = true
+            } label: {
+                Label("Storage", systemImage: "internaldrive")
+            }
+            .buttonStyle(.bordered)
+            .disabled(manager.games.isEmpty)
+            .help("View library disk usage")
+            .accessibilityLabel("Library disk usage")
+            .popover(isPresented: $showStoragePopover, arrowEdge: .top) {
+                LibraryStoragePopover(
+                    manager: manager,
+                    totalWorkFolderCount: totalWorkFolderCount,
+                    onRequestCleanAll: {
+                        showStoragePopover = false
+                        showCleanAllFoldersConfirm = true
+                    }
+                )
+            }
         }
         .padding(DesignSpacing.md)
         .background(DesignSurface.panelChrome)
@@ -544,6 +565,15 @@ private struct SidebarGameRow: View {
                     .help("Title ID not detected or set")
                     .accessibilityLabel("Missing Title ID")
             }
+
+            if !game.workFolders.isEmpty {
+                let count = game.workFolders.count
+                Label("\(count)", systemImage: "folder")
+                    .labelStyle(.titleAndIcon)
+                    .sidebarCapsulePill(tint: .secondary, isSelected: isSelected)
+                    .help("\(count) leftover build \(count == 1 ? "folder" : "folders") on disk")
+                    .accessibilityLabel("\(count) build \(count == 1 ? "folder" : "folders")")
+            }
         }
     }
 }
@@ -558,5 +588,92 @@ private extension View {
                 isSelected ? Color.white.opacity(0.22) : tint.opacity(backgroundOpacity),
                 in: Capsule()
             )
+    }
+}
+
+private struct LibraryStoragePopover: View {
+    let manager: BuildManager
+    let totalWorkFolderCount: Int
+    let onRequestCleanAll: () -> Void
+
+    @State private var usage = GameDiskUsage()
+    @State private var isScanning = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignSpacing.md) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Library Storage")
+                    .font(.headline)
+
+                Spacer()
+
+                if isScanning {
+                    HStack(spacing: DesignSpacing.xs) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Scanning…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(manager.formatBytes(usage.totalBytes))
+                        .font(.headline.monospacedDigit())
+                }
+            }
+
+            if manager.games.isEmpty {
+                ContentUnavailableView(
+                    "No Games",
+                    systemImage: "internaldrive",
+                    description: Text("Load a game library to inspect disk usage.")
+                )
+            } else {
+                DiskUsageBarView(
+                    usage: usage,
+                    formatBytes: { manager.formatBytes($0) },
+                    showLegend: true,
+                    barHeight: 12
+                )
+
+                if totalWorkFolderCount > 0 {
+                    Divider()
+
+                    HStack(spacing: DesignSpacing.sm) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Reclaimable Build Folders")
+                                .font(.caption.weight(.medium))
+                            Text("\(totalWorkFolderCount) *_build / *_survey \(totalWorkFolderCount == 1 ? "folder" : "folders")")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button(role: .destructive) {
+                            onRequestCleanAll()
+                        } label: {
+                            Label("Delete All…", systemImage: "folder.badge.minus")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(manager.isBuilding)
+                        .help("Delete all *_build / *_survey folders across all games")
+                    }
+                }
+            }
+        }
+        .padding(DesignSpacing.md)
+        .frame(width: 360)
+        .task {
+            usage = manager.cachedLibraryDiskUsage()
+            isScanning = true
+            let finalUsage = await manager.computeLibraryDiskUsage { updated in
+                usage = updated
+            }
+            if !Task.isCancelled {
+                usage = finalUsage
+                isScanning = false
+            }
+        }
     }
 }

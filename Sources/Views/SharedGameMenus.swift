@@ -88,7 +88,6 @@ struct GameMenuActions: View {
     let game: GameEntry
     let manager: BuildManager
     var includeBuildAction: Bool = false
-    var showDisabledPlaceholders: Bool = false
 
     var body: some View {
         let builtApps = game.builtAppURLs
@@ -105,13 +104,14 @@ struct GameMenuActions: View {
                 Button {
                     manager.buildSingle(game.id)
                 } label: {
+                    let displayName = manager.effectiveAppName(for: game)
                     if manager.isBuilding {
                         Label(
-                            game.status == .queued ? "Remove \(game.name) from Queue" : "Add \(game.name) to Queue",
+                            game.status == .queued ? "Remove \(displayName) from Queue" : "Add \(displayName) to Queue",
                             systemImage: game.status == .queued ? "minus.circle" : "plus.circle"
                         )
                     } else {
-                        Label("Build \(game.name)", systemImage: "hammer")
+                        Label("Build \(displayName)", systemImage: "hammer")
                     }
                 }
             }
@@ -122,13 +122,9 @@ struct GameMenuActions: View {
         BuiltAppMenuItems(
             builtApps: builtApps,
             revealSystemImage: "arrow.up.forward.app",
-            showDisabledPlaceholders: showDisabledPlaceholders,
+            showDisabledPlaceholders: true,
             manager: manager
         )
-
-        if includeBuildAction || !builtApps.isEmpty {
-            Divider()
-        }
 
         Button {
             manager.revealInFinder(game.folderURL)
@@ -136,31 +132,51 @@ struct GameMenuActions: View {
             Label("Reveal Source Folder in Finder", systemImage: "folder")
         }
 
+        Divider()
+
         EditEnvMenuItem(game: game, manager: manager)
         EditCustomBuildScriptMenuItem(game: game, manager: manager)
 
-        if showDisabledPlaceholders || !builtApps.isEmpty || !workFolders.isEmpty {
+        Menu {
+            let current = manager.workFolderCleanupOverride(for: game.id)
+            let defaultLabel = manager.deleteWorkFoldersAfterBuild ? "Default (Delete Build Folders)" : "Default (Keep Build Folders)"
+            ForEach(PostBuildCleanupPolicy.allCases, id: \.self) { policy in
+                Button {
+                    manager.setWorkFolderCleanupOverride(policy, for: game.id)
+                } label: {
+                    if current == policy {
+                        Label(policy == .useDefault ? defaultLabel : policy.label, systemImage: "checkmark")
+                    } else {
+                        Text(policy == .useDefault ? defaultLabel : policy.label)
+                    }
+                }
+            }
+        } label: {
+            Label("Build Folders After Build", systemImage: "folder.badge.gearshape")
+        }
+
+        if !builtApps.isEmpty || !workFolders.isEmpty {
             Divider()
 
-            if showDisabledPlaceholders || !builtApps.isEmpty {
+            if !builtApps.isEmpty {
                 Button(role: .destructive) {
                     manager.pendingCleanBuiltAppGame = game
                 } label: {
                     Label("Move Built .app to Trash…", systemImage: "trash")
                 }
-                .disabled(builtApps.isEmpty || manager.isBuilding)
+                .disabled(manager.isBuilding)
             }
 
-            if showDisabledPlaceholders || !workFolders.isEmpty {
+            if !workFolders.isEmpty {
                 Button(role: .destructive) {
                     manager.pendingCleanFoldersGame = game
                 } label: {
                     Label(
-                        workFolders.isEmpty ? "Delete Build Folders…" : "Delete Build Folders (\(workFolders.count))…",
+                        "Delete Build Folders (\(workFolders.count))…",
                         systemImage: "folder.badge.minus"
                     )
                 }
-                .disabled(workFolders.isEmpty || manager.isBuilding)
+                .disabled(manager.isBuilding)
             }
         }
     }

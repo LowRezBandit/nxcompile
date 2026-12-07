@@ -74,6 +74,7 @@ final class BuildManager {
     var pendingCleanBuiltAppGame: GameEntry?
     var pendingEnvEditorGame: GameEntry?
     var pendingCustomBuildEditorGame: GameEntry?
+    private(set) var diskUsageCache: [String: GameDiskUsage] = [:]
 
     private static let maxLogCharacters = 500_000
 
@@ -95,6 +96,8 @@ final class BuildManager {
         static let macSignIdentity = "macSignIdentity"
         static let titleIDOverrides = "titleIDOverrides"
         static let appNameOverrides = "appNameOverrides"
+        static let deleteWorkFoldersAfterBuild = "deleteWorkFoldersAfterBuild"
+        static let workFolderCleanupOverrides = "workFolderCleanupOverrides"
         static let checkedGameIDs = "checkedGameIDs"
         static let lastSelectedGameID = "lastSelectedGameID"
         static let pendingQueueGameIDs = "pendingQueueGameIDs"
@@ -160,6 +163,18 @@ final class BuildManager {
     var appNameOverrides: [String: String] {
         didSet {
             UserDefaults.standard.set(appNameOverrides, forKey: DefaultsKey.appNameOverrides)
+        }
+    }
+
+    var deleteWorkFoldersAfterBuild: Bool {
+        didSet {
+            UserDefaults.standard.set(deleteWorkFoldersAfterBuild, forKey: DefaultsKey.deleteWorkFoldersAfterBuild)
+        }
+    }
+
+    var workFolderCleanupOverrides: [String: String] {
+        didSet {
+            UserDefaults.standard.set(workFolderCleanupOverrides, forKey: DefaultsKey.workFolderCleanupOverrides)
         }
     }
 
@@ -266,6 +281,8 @@ final class BuildManager {
         macSignIdentity = defaults.string(forKey: DefaultsKey.macSignIdentity) ?? Self.defaultMacSignIdentity
         titleIDOverrides = (defaults.dictionary(forKey: DefaultsKey.titleIDOverrides) as? [String: String]) ?? [:]
         appNameOverrides = (defaults.dictionary(forKey: DefaultsKey.appNameOverrides) as? [String: String]) ?? [:]
+        deleteWorkFoldersAfterBuild = defaults.bool(forKey: DefaultsKey.deleteWorkFoldersAfterBuild)
+        workFolderCleanupOverrides = (defaults.dictionary(forKey: DefaultsKey.workFolderCleanupOverrides) as? [String: String]) ?? [:]
         selectedGameID = defaults.string(forKey: DefaultsKey.lastSelectedGameID)
         let savedPending = defaults.stringArray(forKey: DefaultsKey.pendingQueueGameIDs) ?? []
         pendingRestoreQueueIDs = savedPending
@@ -295,6 +312,8 @@ final class BuildManager {
             macSignIdentity = Self.defaultMacSignIdentity
             titleIDOverrides = [:]
             appNameOverrides = [:]
+            deleteWorkFoldersAfterBuild = false
+            workFolderCleanupOverrides = [:]
             games = previewGames
             queueItems = previewQueue
             self.isBuilding = isBuilding
@@ -431,6 +450,8 @@ final class BuildManager {
         nxnativeRepoPath = Self.defaultNXNativeRepoPath
         prodKeysPath = Self.defaultProdKeysPath
         macSignIdentity = Self.defaultMacSignIdentity
+        deleteWorkFoldersAfterBuild = false
+        workFolderCleanupOverrides = [:]
         runPreflightChecks()
         refreshNXNativeRepoStatus()
     }
@@ -591,6 +612,34 @@ final class BuildManager {
         }
     }
 
+    func workFolderCleanupOverride(for gameID: String) -> PostBuildCleanupPolicy {
+        guard let raw = workFolderCleanupOverrides[gameID],
+              let policy = PostBuildCleanupPolicy(rawValue: raw)
+        else {
+            return .useDefault
+        }
+        return policy
+    }
+
+    func setWorkFolderCleanupOverride(_ policy: PostBuildCleanupPolicy, for gameID: String) {
+        if policy == .useDefault {
+            workFolderCleanupOverrides.removeValue(forKey: gameID)
+        } else {
+            workFolderCleanupOverrides[gameID] = policy.rawValue
+        }
+    }
+
+    func effectiveDeleteWorkFoldersAfterBuild(for game: GameEntry) -> Bool {
+        switch workFolderCleanupOverride(for: game.id) {
+        case .useDefault:
+            return deleteWorkFoldersAfterBuild
+        case .keep:
+            return false
+        case .delete:
+            return true
+        }
+    }
+
     enum GameIconError: LocalizedError {
         case gameNotFound
         case normalizationFailed(String)
@@ -716,6 +765,7 @@ final class BuildManager {
 
     func loadGames() {
         loadGamesTask?.cancel()
+        diskUsageCache.removeAll()
         let sourcesURL = sourcesURL
         let gamesRootURL = gamesRootURL
         let flatOutputLayout = useFlatOutputLayout
@@ -877,20 +927,34 @@ final class BuildManager {
         }
     }
 
-    private func refreshBuildInfo(for gameID: String) async {
+    func refreshBuildInfo(for gameID: String) async {
         guard let game = games.first(where: { $0.id == gameID }) else { return }
-        let appNames = [effectiveAppName(for: game)]
+        let appName = effectiveAppName(for: game)
+        let titleID = effectiveTitleID(for: game)?.uppercased()
         let gamesRoot = gamesRootURL
         let flatOutputLayout = useFlatOutputLayout
         let folderURL = game.folderURL
         let sourcePackages = game.sourcePackages
 
         let refreshed = await Task.detached(priority: .userInitiated) {
-            let info = GameScanner.readBuildInfo(for: appNames, gamesRootURL: gamesRoot, flatOutputLayout: flatOutputLayout)
-            let apps = GameScanner.builtAppURLs(forAppNames: appNames, gamesRootURL: gamesRoot, flatOutputLayout: flatOutputLayout)
+            let exactApps = GameScanner.builtAppURLs(
+                forAppNames: [appName],
+                gamesRootURL: gamesRoot,
+                flatOutputLayout: flatOutputLayout
+            )
+            let matchedApps: [URL] = if !exactApps.isEmpty {
+                exactApps
+            } else if let titleID {
+                GameScanner.builtAppsByTitleID(in: gamesRoot)[titleID] ?? []
+            } else {
+                []
+            }
+            let info = matchedApps.compactMap {
+                GameScanner.readBuildArtifactInfo(at: $0, fallbackAppName: appName)?.info
+            }
             let folders = GameScanner.buildWorkFolders(in: folderURL)
             let updateVer = GameScanner.availableUpdateVersion(for: info, sourcePackages: sourcePackages, folderURL: folderURL)
-            return (info, apps, folders, updateVer)
+            return (info, matchedApps, folders, updateVer)
         }.value
 
         guard let idx = games.firstIndex(where: { $0.id == gameID }) else { return }
@@ -898,6 +962,7 @@ final class BuildManager {
         games[idx].builtAppURLs = refreshed.1
         games[idx].workFolders = refreshed.2
         games[idx].availableUpdateVersion = refreshed.3
+        diskUsageCache.removeValue(forKey: gameID)
     }
 
     func selectAll(_ selected: Bool, matching ids: Set<String>? = nil) {
@@ -936,31 +1001,29 @@ final class BuildManager {
         Task.detached(priority: .userInitiated) { [weak self] in
             var deletedCount = 0
             var failedCount = 0
+            var totalFreedBytes: Int64 = 0
             var remainingByID: [String: [URL]] = [:]
 
             for target in targets {
-                for folder in target.folders {
-                    do {
-                        try Self.removeWorkFolder(folder)
-                        deletedCount += 1
-                    } catch {
-                        Self.logger.error("Failed to remove work folder \(folder.path): \(error.localizedDescription)")
-                        failedCount += 1
-                    }
-                }
+                let result = Self.removeWorkFolders(target.folders)
+                deletedCount += result.removed.count
+                failedCount += result.errors.count
+                totalFreedBytes += result.freedBytes
                 remainingByID[target.id] = GameScanner.buildWorkFolders(in: target.folderURL)
             }
 
-            await MainActor.run { [weak self, deletedCount, failedCount, remainingByID] in
+            await MainActor.run { [weak self, deletedCount, failedCount, totalFreedBytes, remainingByID] in
                 guard let self else { return }
                 for i in games.indices {
                     if let remaining = remainingByID[games[i].id] {
                         games[i].workFolders = remaining
+                        diskUsageCache.removeValue(forKey: games[i].id)
                     }
                 }
+                let freedText = totalFreedBytes > 0 ? " (freed \(formatBytes(totalFreedBytes)))" : ""
                 let msg = failedCount == 0
-                    ? "Deleted \(deletedCount) build folder(s) across all games.\n"
-                    : "Deleted \(deletedCount) build folder(s) (\(failedCount) failed).\n"
+                    ? "Deleted \(deletedCount) build folder(s) across all games\(freedText).\n"
+                    : "Deleted \(deletedCount) build folder(s)\(freedText) (\(failedCount) failed).\n"
                 globalLog.append(msg)
             }
         }
@@ -1088,7 +1151,7 @@ final class BuildManager {
             }
 
             queueItems.removeAll { $0.id == id }
-            queueItems.append(BuildQueueItem(id: id, gameName: games[gameIdx].name, status: .queued))
+            queueItems.append(BuildQueueItem(id: id, gameName: effectiveAppName(for: games[gameIdx]), status: .queued))
             games[gameIdx].status = .queued
             games[gameIdx].lastBuildDuration = nil
             games[gameIdx].log = ""
@@ -1123,9 +1186,9 @@ final class BuildManager {
     private func showQueueToast(addedIDs: [String]) {
         let message = if addedIDs.count == 1,
                          let id = addedIDs.first,
-                         let gameName = games.first(where: { $0.id == id })?.name
+                         let game = games.first(where: { $0.id == id })
         {
-            "Added \"\(gameName)\" to build queue"
+            "Added \"\(effectiveAppName(for: game))\" to build queue"
         } else {
             "Added \(addedIDs.count) games to build queue"
         }
@@ -1183,7 +1246,7 @@ final class BuildManager {
         games[gIdx].lastBuildDuration = nil
         games[gIdx].log = ""
 
-        let newItem = BuildQueueItem(id: id, gameName: games[gIdx].name, status: .queued)
+        let newItem = BuildQueueItem(id: id, gameName: effectiveAppName(for: games[gIdx]), status: .queued)
         if let buildingIdx = queueItems.firstIndex(where: { $0.status == .building }) {
             queueItems.insert(newItem, at: buildingIdx + 1)
         } else if isBuilding {
@@ -1470,33 +1533,111 @@ final class BuildManager {
         let gameID = game.id
 
         Task.detached(priority: .userInitiated) { [weak self] in
-            var removed: [String] = []
-            var errors: [String] = []
-
-            for folder in folders {
-                do {
-                    try Self.removeWorkFolder(folder)
-                    removed.append(folder.lastPathComponent)
-                } catch {
-                    errors.append("\(folder.lastPathComponent): \(error.localizedDescription)")
-                }
-            }
-
+            let result = Self.removeWorkFolders(folders)
             let remainingFolders = GameScanner.buildWorkFolders(in: game.folderURL)
 
-            await MainActor.run { [weak self, removed, errors, remainingFolders] in
+            await MainActor.run { [weak self, result, remainingFolders] in
                 guard let self else { return }
                 if let idx = games.firstIndex(where: { $0.id == gameID }) {
                     games[idx].workFolders = remainingFolders
                 }
-                if !removed.isEmpty {
-                    appendLog("Deleted build folders for \(game.name): \(removed.joined(separator: ", "))\n", for: gameID)
+                diskUsageCache.removeValue(forKey: gameID)
+                if !result.removed.isEmpty {
+                    let freedText = result.freedBytes > 0 ? " (freed \(formatBytes(result.freedBytes)))" : ""
+                    appendLog("Deleted build folders for \(game.name)\(freedText): \(result.removed.joined(separator: ", "))\n", for: gameID)
                 }
-                if !errors.isEmpty {
-                    appendLog("Failed to delete build folders for \(game.name): \(errors.joined(separator: "; "))\n", for: gameID)
+                if !result.errors.isEmpty {
+                    appendLog("Failed to delete build folders for \(game.name): \(result.errors.joined(separator: "; "))\n", for: gameID)
                 }
             }
         }
+    }
+
+    nonisolated static func workFoldersSizeBytes(for folders: [URL]) -> Int64 {
+        var total: Int64 = 0
+        for folder in folders {
+            total += GameScanner.directorySize(at: folder) ?? 0
+        }
+        return total
+    }
+
+    nonisolated static func computeDiskUsage(
+        folderURL: URL,
+        sourceFilenames: [String],
+        workFolders: [URL],
+        builtBytes: Int64
+    ) -> GameDiskUsage {
+        let fm = FileManager.default
+        var srcSum: Int64 = 0
+        for name in sourceFilenames {
+            let fileURL = folderURL.appendingPathComponent(name)
+            if let attrs = try? fm.attributesOfItem(atPath: fileURL.path),
+               let fileSize = attrs[.size] as? Int64
+            {
+                srcSum += fileSize
+            }
+        }
+        let workSum = workFoldersSizeBytes(for: workFolders)
+        return GameDiskUsage(builtBytes: builtBytes, sourceBytes: srcSum, workBytes: workSum)
+    }
+
+    func cachedLibraryDiskUsage() -> GameDiskUsage {
+        games.reduce(GameDiskUsage()) { partial, game in
+            if let cached = diskUsageCache[game.id] {
+                return partial + cached
+            }
+            let built = game.buildInfo.compactMap(\.sizeBytes).reduce(0, +)
+            return partial + GameDiskUsage(builtBytes: built, sourceBytes: 0, workBytes: 0)
+        }
+    }
+
+    func computeLibraryDiskUsage(onUpdate: @MainActor (GameDiskUsage) -> Void) async -> GameDiskUsage {
+        let snapshot = games.map { game in
+            (
+                id: game.id,
+                folderURL: game.folderURL,
+                sourceFilenames: game.sourcePackages.map(\.rawFilename),
+                workFolders: game.workFolders,
+                builtBytes: game.buildInfo.compactMap(\.sizeBytes).reduce(0, +)
+            )
+        }
+
+        for entry in snapshot {
+            if Task.isCancelled { break }
+            if diskUsageCache[entry.id] == nil {
+                let computed = await Task.detached(priority: .utility) {
+                    Self.computeDiskUsage(
+                        folderURL: entry.folderURL,
+                        sourceFilenames: entry.sourceFilenames,
+                        workFolders: entry.workFolders,
+                        builtBytes: entry.builtBytes
+                    )
+                }.value
+                if Task.isCancelled { break }
+                diskUsageCache[entry.id] = computed
+                onUpdate(cachedLibraryDiskUsage())
+            }
+        }
+        return cachedLibraryDiskUsage()
+    }
+
+    nonisolated static func removeWorkFolders(_ folders: [URL]) -> (removed: [String], errors: [String], freedBytes: Int64) {
+        var removed: [String] = []
+        var errors: [String] = []
+        var freedBytes: Int64 = 0
+
+        for folder in folders {
+            let folderBytes = GameScanner.directorySize(at: folder) ?? 0
+            do {
+                try removeWorkFolder(folder)
+                removed.append(folder.lastPathComponent)
+                freedBytes += folderBytes
+            } catch {
+                logger.error("Failed to remove work folder \(folder.path): \(error.localizedDescription)")
+                errors.append("\(folder.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        return (removed, errors, freedBytes)
     }
 
     nonisolated static func removeWorkFolder(_ folder: URL) throws {
@@ -1619,7 +1760,8 @@ final class BuildManager {
                 if followActiveBuild {
                     inspectedLogGameID = id
                 }
-                currentBuildName = games[idx].name
+                let activeName = effectiveAppName(for: games[idx])
+                currentBuildName = activeName
                 currentStepProgress = 0
                 currentStepLabel = ""
                 currentBuildETASeconds = nil
@@ -1637,7 +1779,7 @@ final class BuildManager {
                 queueItems[nextQueueIdx].duration = nil
                 queueItems[nextQueueIdx].etaSeconds = nil
 
-                let header = "=== [#\(nextQueueIdx + 1)] Building \(games[idx].name) ===\n"
+                let header = "=== [#\(nextQueueIdx + 1)] Building \(activeName) ===\n"
                 appendLog(header, for: id)
 
                 let exitCode = await runBuild(for: games[idx])
@@ -1650,24 +1792,41 @@ final class BuildManager {
                     if stopRequested {
                         queueItems[finishedQueueIdx].status = .cancelled
                         games[idx].status = .cancelled
-                        appendLog("\n=== Cancelled \(games[idx].name) after \(durationStr) ===\n\n", for: id)
+                        appendLog("\n=== Cancelled \(activeName) after \(durationStr) ===\n\n", for: id)
                     } else if cancelCurrentRequested {
                         cancelCurrentRequested = false
                         queueItems[finishedQueueIdx].status = .cancelled
                         games[idx].status = .cancelled
-                        appendLog("\n=== Cancelled \(games[idx].name) after \(durationStr) ===\n\n", for: id)
+                        appendLog("\n=== Cancelled \(activeName) after \(durationStr) ===\n\n", for: id)
                     } else if exitCode == 0 {
                         succeededCount += 1
                         queueItems[finishedQueueIdx].status = .succeeded
                         queueItems[finishedQueueIdx].progress = 1.0
                         games[idx].status = .succeeded
-                        appendLog("\n=== Finished \(games[idx].name) (exit 0) in \(durationStr) ===\n\n", for: id)
+                        appendLog("\n=== Finished \(activeName) (exit 0) in \(durationStr) ===\n\n", for: id)
                         await deployBuiltApps(for: games[idx])
+                        if effectiveDeleteWorkFoldersAfterBuild(for: games[idx]) {
+                            let gameFolderURL = games[idx].folderURL
+                            let cleanup = await Task.detached(priority: .utility) {
+                                let folders = GameScanner.buildWorkFolders(in: gameFolderURL)
+                                guard !folders.isEmpty else {
+                                    return (removed: [String](), errors: [String](), freedBytes: Int64(0))
+                                }
+                                return Self.removeWorkFolders(folders)
+                            }.value
+                            if !cleanup.removed.isEmpty {
+                                let freedText = cleanup.freedBytes > 0 ? " (freed \(formatBytes(cleanup.freedBytes)))" : ""
+                                appendLog("Auto-cleaned build folders\(freedText): \(cleanup.removed.joined(separator: ", "))\n", for: id)
+                            }
+                            if !cleanup.errors.isEmpty {
+                                appendLog("Auto-cleanup failed: \(cleanup.errors.joined(separator: "; "))\n", for: id)
+                            }
+                        }
                     } else {
                         failedCount += 1
                         queueItems[finishedQueueIdx].status = .failed(exitCode)
                         games[idx].status = .failed(exitCode)
-                        appendLog("\n=== Failed \(games[idx].name) (exit \(exitCode)) in \(durationStr) ===\n\n", for: id)
+                        appendLog("\n=== Failed \(activeName) (exit \(exitCode)) in \(durationStr) ===\n\n", for: id)
                     }
                 }
 
@@ -1702,7 +1861,7 @@ final class BuildManager {
                     succeeded: succeededCount,
                     failed: failedCount,
                     totalDuration: formatDuration(totalElapsed),
-                    singleGameName: processedIDs.count == 1 ? games.first(where: { $0.id == processedIDs[0] })?.name : nil
+                    singleGameName: processedIDs.count == 1 ? games.first(where: { $0.id == processedIDs[0] }).map { effectiveAppName(for: $0) } : nil
                 )
             }
         }

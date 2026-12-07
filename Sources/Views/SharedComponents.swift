@@ -264,3 +264,125 @@ struct PersistentSplitView<First: View, Second: View>: NSViewControllerRepresent
         }
     }
 }
+
+struct DiskUsageBarView: View {
+    static let builtColor: Color = .blue
+    static let sourceColor: Color = .purple
+    static let workColor: Color = .orange
+
+    let usage: GameDiskUsage
+    let formatBytes: (Int64) -> String
+    var showLegend: Bool = true
+    var barHeight: CGFloat = 10
+
+    private struct Segment: Identifiable {
+        let id: String
+        let label: String
+        let bytes: Int64
+        let color: Color
+    }
+
+    private var segments: [Segment] {
+        [
+            Segment(id: "built", label: "Built .apps", bytes: usage.builtBytes, color: Self.builtColor),
+            Segment(id: "sources", label: "Source Files", bytes: usage.sourceBytes, color: Self.sourceColor),
+            Segment(id: "work", label: "Build Folders", bytes: usage.workBytes, color: Self.workColor),
+        ]
+    }
+
+    private var nonZeroSegments: [Segment] {
+        segments.filter { $0.bytes > 0 }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignSpacing.sm) {
+            if usage.totalBytes > 0 {
+                GeometryReader { geo in
+                    let spacing: CGFloat = 2
+                    let active = nonZeroSegments
+                    let totalSpacing = CGFloat(max(0, active.count - 1)) * spacing
+                    let availableWidth = max(0, geo.size.width - totalSpacing)
+                    let total = Double(usage.totalBytes)
+
+                    HStack(spacing: spacing) {
+                        ForEach(active) { segment in
+                            let fraction = Double(segment.bytes) / total
+                            let rawWidth = availableWidth * fraction
+                            RoundedRectangle(cornerRadius: barHeight / 2)
+                                .fill(segment.color)
+                                .frame(width: max(4, rawWidth), height: barHeight)
+                        }
+                    }
+                }
+                .frame(height: barHeight)
+                .clipShape(Capsule())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilitySummary)
+            } else {
+                RoundedRectangle(cornerRadius: barHeight / 2)
+                    .fill(Color.secondary.opacity(0.18))
+                    .frame(height: barHeight)
+                    .accessibilityLabel("No disk usage recorded")
+            }
+
+            if showLegend {
+                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                    ForEach(segments) { segment in
+                        HStack(spacing: DesignSpacing.sm) {
+                            Circle()
+                                .fill(segment.color)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
+
+                            Text(segment.label)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Spacer()
+
+                            if usage.totalBytes > 0, segment.bytes > 0 {
+                                let pct = Int((Double(segment.bytes) / Double(usage.totalBytes) * 100).rounded())
+                                Text("\(formatBytes(segment.bytes)) (\(pct)%)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.primary)
+                            } else {
+                                Text(formatBytes(segment.bytes))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private var accessibilitySummary: String {
+        let parts = segments
+            .filter { $0.bytes > 0 }
+            .map { "\($0.label): \(formatBytes($0.bytes))" }
+        return parts.isEmpty ? "No disk usage" : parts.joined(separator: ", ")
+    }
+}
+
+#if DEBUG
+    #Preview("Disk Usage Bar — Populated") {
+        let sample = GameDiskUsage(
+            builtBytes: 42_500_000_000,
+            sourceBytes: 68_200_000_000,
+            workBytes: 18_700_000_000
+        )
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return DiskUsageBarView(usage: sample, formatBytes: { formatter.string(fromByteCount: $0) })
+            .padding(DesignSpacing.md)
+            .frame(width: 340)
+    }
+
+    #Preview("Disk Usage Bar — Empty") {
+        DiskUsageBarView(usage: GameDiskUsage(), formatBytes: { "\($0) B" })
+            .padding(DesignSpacing.md)
+            .frame(width: 340)
+    }
+#endif
