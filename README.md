@@ -72,22 +72,21 @@ Games built with nxCompile work out of the box with **[nxLaunch](https://github.
 
 <div align="center">
 <a href="https://github.com/LowRezBandit/nxlaunch">
-  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
-</a>
-</div>
-<div align="center">
-<a href="https://github.com/LowRezBandit/nxlaunch">
   <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/Resources/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
 </a>
 </div>
 
 #### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
 
+<div align="center">
+<a href="https://github.com/LowRezBandit/nxlaunch">
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
+</a>
+</div>
+
 A fullscreen TV-mode launcher for nxnative and nxCompile games.
 
 [![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
-
-</div>
 
 ---
 
