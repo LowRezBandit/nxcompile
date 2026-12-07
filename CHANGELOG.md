@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
+### Added
+
+- **Available Disk Space Indicator:** View free space on your Sources and Output volumes directly in the sidebar and **Storage** popover.
+- **Retry All for Incomplete Queue Items:** Added a **Retry All** button in the Build Queue header to re-queue all failed, cancelled, and stopped builds in their original order without re-running succeeded items.
+
+### Changed
+
+- **Decluttered Game Header:** Removed duplicate building/folder badges, collapsed version-update chains into a single pill, distinguished interactive chips from read-only badges, muted the **Untested** indicator, and adopted Dynamic Type sizing throughout.
+- **Clearer Build Queue Header & Timers:** Grouped the remaining count and elapsed time next to **Build Queue**, and labeled active timers explicitly (`Elapsed …` and `~… left`) to distinguish queue-level and item-level progress.
+- **Polished Build Log Readability:** Dimmed timestamps, file paths, and `Running:` command lines, bolded step headers, highlighted CLI flags and `Auto-cleaned` summaries, and tightened post-deploy spacing.
+- **Consistent `env.txt` Cleanup:** Empty or whitespace-only `env.txt` files are now deleted on save and ignored in the game header, matching `build.sh` behavior.
+
 ## [1.2.0] - 2026-12-07
 
 ### Added
