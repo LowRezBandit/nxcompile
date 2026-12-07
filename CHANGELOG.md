@@ -10,17 +10,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Storage Management & Disk Usage Breakdown:** Added a **Storage** popover in the sidebar and per-game **Technical Details** breakdown showing disk space used by source packages, built `.app` bundles, and intermediate build folders (`*_build` / `*_survey`), with one-click cleanup and size estimates before deleting.
-- **Automatic Post-Build Folder Cleanup:** Added a **Delete build folders after successful build** option in **Settings → General** (with per-game overrides in **Technical Details**), while always preserving folders from failed or cancelled builds for debugging.
-- **Failure Diagnosis & Quick Recovery:** Failed builds now display an inline summary banner above the log explaining common causes (missing `prod.keys`, incomplete Python environment, Xcode tools/license issues, full disk, code-signing errors, or missing `nxnative` scripts) with one-click recovery buttons to open **Build Tools**, **Health Check**, **Delete Build Folders…**, or **Jump to Error**.
-- **Quick Finder & `env.txt` Shortcuts:** Added **Reveal in Finder** buttons for built `.app` bundles and source folders in the game header, plus an `env.txt` pill shortcut and leftover build-folder count badges.
-- **Example `build.sh` Script:** Added a documented example `build.sh` (`docs/demo-build.sh`) showing how to apply custom patches or mods during a build.
+- **Storage Management & Disk Usage:** View disk space used by source packages, built `.app` bundles, and intermediate build folders (`*_build` / `*_survey`) from a new sidebar **Storage** popover or per-game **Technical Details**, complete with pre-deletion size estimates and one-click cleanup.
+- **Automatic Post-Build Cleanup:** Automatically remove intermediate build folders after a successful build via **Settings → General** (or configure per-game overrides in **Technical Details**). Folders from failed or cancelled builds are always preserved for debugging.
+- **Failure Diagnosis & Quick Recovery:** Failed builds now display an inline banner above the log identifying common causes—such as missing `prod.keys`, incomplete Python environments, Xcode license issues, full disks, code-signing errors, or missing `nxnative` scripts—alongside quick actions to open **Build Tools**, **Health Check**, **Delete Build Folders…**, or **Jump to Error**.
+- **Finder & `env.txt` Shortcuts:** Added **Reveal in Finder** buttons for built `.app` bundles and source folders in the game header, plus an `env.txt` shortcut pill and leftover build-folder count badges.
+- **Example `build.sh` Script:** Included a documented template (`docs/demo-build.sh`) demonstrating how to apply custom patches or mods during a build.
 
 ### Changed
 
-- **Streamlined Sidebar & Batch Selection:** Moved **Select All / Deselect All** and a **Clear** button into the sidebar filter bar, added a **Build Outdated** action to the bottom toolbar, and allowed **Build Selected** (`⌘B`) to build multi-highlighted rows directly when no checkboxes are ticked.
-- **Clearer Log Scope & Failure Badges:** Renamed log scope tabs to **Game Log** and **Session Log**, added warning icons and exit-code tooltips to **Failed** status pills, and disabled **Follow Active Build** while viewing **Session Log**.
-- **Safer `build.sh` Deletion:** Added a **Delete build.sh…** button with confirmation in the `build.sh` editor, and prevented empty `build.sh` files from running or remaining on disk.
+- **Streamlined Sidebar & Batch Selection:** Moved **Select All / Deselect All** and **Clear** into the sidebar filter bar, added a **Build Outdated** action to the bottom toolbar, and updated **Build Selected (`⌘B`)** to build highlighted rows directly when no checkboxes are ticked.
+- **Clearer Log Scope & Failure Indicators:** Renamed log tabs to **Game Log** and **Session Log**, added warning icons and exit-code tooltips to **Failed** status pills, and disabled **Follow Active Build** while viewing the Session Log.
+- **Safer `build.sh` Handling:** Added a **Delete `build.sh`…** button with confirmation inside the script editor, and prevented empty `build.sh` files from executing or remaining on disk.
 
 ## [1.1.0] - 2026-12-07
 
