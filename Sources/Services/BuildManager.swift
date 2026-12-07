@@ -632,11 +632,11 @@ final class BuildManager {
     func effectiveDeleteWorkFoldersAfterBuild(for game: GameEntry) -> Bool {
         switch workFolderCleanupOverride(for: game.id) {
         case .useDefault:
-            return deleteWorkFoldersAfterBuild
+            deleteWorkFoldersAfterBuild
         case .keep:
-            return false
+            false
         case .delete:
-            return true
+            true
         }
     }
 
@@ -1603,7 +1603,9 @@ final class BuildManager {
         }
 
         for entry in snapshot {
-            if Task.isCancelled { break }
+            if Task.isCancelled {
+                break
+            }
             if diskUsageCache[entry.id] == nil {
                 let computed = await Task.detached(priority: .utility) {
                     Self.computeDiskUsage(
@@ -1613,7 +1615,9 @@ final class BuildManager {
                         builtBytes: entry.builtBytes
                     )
                 }.value
-                if Task.isCancelled { break }
+                if Task.isCancelled {
+                    break
+                }
                 diskUsageCache[entry.id] = computed
                 onUpdate(cachedLibraryDiskUsage())
             }
