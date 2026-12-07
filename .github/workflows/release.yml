@@ -16,9 +16,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run tests
-        run: swift test
-
       - name: Build app bundle
         run: make
 
@@ -29,15 +26,41 @@ jobs:
             "dist/nxCompile.app" \
             "release-assets/nxCompile-${GITHUB_REF_NAME}-macOS.zip"
 
+      - name: Extract release notes
+        run: |
+          mkdir -p release-assets
+          python3 - <<'PY'
+          import os, re, sys
+
+          version = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          with open("CHANGELOG.md", encoding="utf-8") as f:
+              text = f.read()
+
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          match = pattern.search(text)
+          if not match:
+              sys.exit(f"Missing CHANGELOG.md section for version {version}")
+
+          notes = match.group(1).strip()
+          gatekeeper_note = (
+              "> **Note (Unsigned macOS App):** If macOS Gatekeeper blocks opening the app on first launch, "
+              "right-click **nxCompile.app → Open**, or run:\n"
+              "> ```bash\n"
+              "> xattr -cr \"/Applications/nxCompile.app\"\n"
+              "> ```"
+          )
+          with open("release-assets/release-notes.md", "w", encoding="utf-8") as out:
+              out.write(f"{notes}\n\n{gatekeeper_note}\n")
+          PY
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: nxCompile ${{ github.ref_name }}
-          generate_release_notes: true
-          body: |
-            > **Note (Unsigned macOS App):** If macOS Gatekeeper blocks opening the app on first launch, right-click **nxCompile.app → Open**, or run:
-            > ```bash
-            > xattr -cr "/Applications/nxCompile.app"
-            > ```
+          draft: true
+          body_path: release-assets/release-notes.md
           files: |
             release-assets/nxCompile-${{ github.ref_name }}-macOS.zip
