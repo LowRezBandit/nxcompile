@@ -64,8 +64,6 @@ Run diagnostics to catch environment, Python 3, `nxnative`, `prod.keys`, and out
 <img src="docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
 </div>
 
----
-
 ## Companion App: nxLaunch
 
 Games built with nxCompile work out of the box with **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**, a fullscreen TV-mode launcher for macOS.
@@ -87,7 +85,6 @@ A fullscreen TV-mode launcher for nxnative and nxCompile games.
 
 [![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
 </div>
----
 
 ## Prerequisites
 
