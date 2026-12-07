@@ -30,6 +30,10 @@ Point nxCompile at your game folder to scan and catalog `.nsp`, `.xci`, `.nsz`, 
 
 Automatically detects Switch 1 and Switch 2 games, passes the required arguments to `nxnative`, and converts game artwork into native macOS `.icns` app icons. For titles that need IPS patches, mods, or custom pre/post-processing, drop a `build.sh` script into the game folder (even without standard package files) to override the default pipeline and copy the resulting `.app` to your games folder. Builds output directly to `/Applications` or a custom directory ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
 
+<div align="center">
+<img src="docs/screenshots/general-settings.png" alt="General Settings" width="400" />
+</div>
+
 ### Batch Queue, Stage Progress & Live Logs
 
 Compile single games or queue your entire library with support for canceling, retrying, and resuming builds. Track per-stage progress and estimated time remaining (ETA) in both the queue and log view, filter real-time color-coded logs to warnings or errors in one click, and jump straight to failed steps.
