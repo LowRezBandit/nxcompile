@@ -1,0 +1,232 @@
+import Foundation
+@testable import nxCompile
+import Testing
+
+@Suite("PreflightChecker Diagnostics")
+struct PreflightCheckerTests {
+    @Test("parsePythonProbeOutput passes for Python 3.12+ arm64 with all packages installed")
+    func pythonProbeAllPassed() throws {
+        let json = #"{"version":[3,13,2],"arch":"arm64","ext_managed":false,"missing":[]}"#
+        let result = try #require(PreflightChecker.parsePythonProbeOutput(json, pythonPath: "/opt/homebrew/bin/python3"))
+
+        #expect(result.python.status == .passed)
+        #expect(result.python.detail.contains("3.13.2"))
+        #expect(result.python.detail.contains("arm64"))
+        #expect(result.packages.status == .passed)
+    }
+
+    @Test("parsePythonProbeOutput warns when Python is older than 3.12 or not arm64")
+    func pythonProbeVersionAndArchWarnings() throws {
+        let oldVerJSON = #"{"version":[3,11,9],"arch":"arm64","ext_managed":false,"missing":[]}"#
+        let oldVer = try #require(PreflightChecker.parsePythonProbeOutput(oldVerJSON, pythonPath: "/usr/bin/python3"))
+        #expect(oldVer.python.status == .warning)
+        #expect(oldVer.python.detail.contains("3.12+"))
+
+        let intelJSON = #"{"version":[3,12,4],"arch":"x86_64","ext_managed":false,"missing":[]}"#
+        let intel = try #require(PreflightChecker.parsePythonProbeOutput(intelJSON, pythonPath: "/usr/local/bin/python3"))
+        #expect(intel.python.status == .warning)
+        #expect(intel.python.detail.contains("arm64"))
+    }
+
+    @Test("parsePythonProbeOutput fails when required pip packages are missing and notes EXTERNALLY-MANAGED")
+    func pythonProbeMissingPackages() throws {
+        let json = #"{"version":[3,13,1],"arch":"arm64","ext_managed":true,"missing":["capstone>=5,<6","nsz","backports.zstd"]}"#
+        let result = try #require(PreflightChecker.parsePythonProbeOutput(json, pythonPath: "/opt/homebrew/bin/python3"))
+
+        #expect(result.python.status == .passed)
+        #expect(result.packages.status == .failed)
+        #expect(result.packages.detail.contains("capstone>=5,<6"))
+        #expect(result.packages.detail.contains("nsz"))
+        #expect(result.packages.detail.contains("EXTERNALLY-MANAGED"))
+        #expect(result.packages.repairAction == .pipInstall(
+            pythonPath: "/opt/homebrew/bin/python3",
+            packages: ["capstone>=5,<6", "nsz", "backports.zstd"],
+            breakSystemPackages: true
+        ))
+    }
+
+    @Test("PreflightRepairAction formats command summaries and executable arguments")
+    func repairActionFormatting() throws {
+        let metal = PreflightRepairAction.downloadMetalToolchain
+        #expect(metal.isAutomated == true)
+        #expect(metal.buttonTitle == "Download Metal")
+        #expect(metal.commandSummary == "xcodebuild -downloadComponent MetalToolchain")
+        #expect(metal.executableAndArguments?.executable == "/usr/bin/xcodebuild")
+        #expect(metal.executableAndArguments?.arguments == ["-downloadComponent", "MetalToolchain"])
+
+        let brew = PreflightRepairAction.brewInstall(brewPath: "/opt/homebrew/bin/brew", formulas: ["xcodegen", "zstd"])
+        #expect(brew.isAutomated == true)
+        #expect(brew.buttonTitle == "Install xcodegen, zstd")
+        #expect(brew.commandSummary == "brew install xcodegen zstd")
+        #expect(brew.executableAndArguments?.arguments == ["install", "xcodegen", "zstd"])
+
+        let pip = PreflightRepairAction.pipInstall(pythonPath: "/opt/homebrew/bin/python3", packages: ["lz4", "nsz"], breakSystemPackages: true)
+        #expect(pip.isAutomated == true)
+        #expect(pip.commandSummary == "/opt/homebrew/bin/python3 -m pip install --break-system-packages lz4 nsz")
+        #expect(pip.executableAndArguments?.arguments == ["-m", "pip", "install", "--break-system-packages", "lz4", "nsz"])
+
+        let url = try #require(URL(string: "https://brew.sh"))
+        let open = PreflightRepairAction.openURL(url, label: "Get Homebrew")
+        #expect(open.isAutomated == false)
+        #expect(open.executableAndArguments == nil)
+        #expect(open.buttonTitle == "Get Homebrew")
+    }
+
+    @Test("PreflightRepairRunner skips non-automated actions cleanly")
+    func repairRunnerNoAutomatedActions() async throws {
+        let runner = PreflightRepairRunner()
+        let url = try #require(URL(string: "https://brew.sh"))
+        let result = await runner.run(
+            actions: [.openURL(url, label: "Get Homebrew")],
+            extraPath: "",
+            onLine: { _ in }
+        )
+        #expect(result.succeeded == true)
+    }
+
+    @Test("parsePythonProbeOutput returns nil for malformed JSON")
+    func pythonProbeMalformedJSON() {
+        #expect(PreflightChecker.parsePythonProbeOutput("", pythonPath: "/usr/bin/python3") == nil)
+        #expect(PreflightChecker.parsePythonProbeOutput("not-json", pythonPath: "/usr/bin/python3") == nil)
+        #expect(PreflightChecker.parsePythonProbeOutput(#"{"version":[3]}"#, pythonPath: "/usr/bin/python3") == nil)
+    }
+
+    @Test("isValidRepoRoot requires both build_ipa_from_nsp.py and dm/games/settings.tsv")
+    func validRepoRootRequiresSettingsTSV() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxcompile-repo-test-\(UUID().uuidString)", isDirectory: true)
+        let scriptsDir = root.appendingPathComponent("scripts", isDirectory: true)
+        let dmGamesDir = root.appendingPathComponent("dm/games", isDirectory: true)
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dmGamesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try "#!/usr/bin/env python3\n".write(to: scriptsDir.appendingPathComponent("build_ipa_from_nsp.py"), atomically: true, encoding: .utf8)
+        #expect(PreflightChecker.isValidRepoRoot(root) == false)
+
+        try "title_id\tname\n".write(to: dmGamesDir.appendingPathComponent("settings.tsv"), atomically: true, encoding: .utf8)
+        #expect(PreflightChecker.isValidRepoRoot(root) == true)
+    }
+
+    @Test("autoDetectRepoRoot finds repo via NXNATIVE_REPO or upward directory walk")
+    func autoDetectRepoRoot() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxcompile-autorepo-\(UUID().uuidString)", isDirectory: true)
+        let repoDir = root.appendingPathComponent("nxnative", isDirectory: true)
+        let nestedDir = repoDir.appendingPathComponent("gui/Sources", isDirectory: true)
+        let scriptsDir = repoDir.appendingPathComponent("scripts", isDirectory: true)
+        let dmGamesDir = repoDir.appendingPathComponent("dm/games", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dmGamesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try "#!/usr/bin/env python3\n".write(to: scriptsDir.appendingPathComponent("build_ipa_from_nsp.py"), atomically: true, encoding: .utf8)
+        try "title_id\tname\n".write(to: dmGamesDir.appendingPathComponent("settings.tsv"), atomically: true, encoding: .utf8)
+
+        let fromEnv = PreflightChecker.autoDetectRepoRoot(
+            savedPath: nil,
+            environment: ["NXNATIVE_REPO": repoDir.path],
+            searchSeeds: []
+        )
+        #expect(fromEnv?.standardizedFileURL == repoDir.standardizedFileURL)
+
+        let fromWalk = PreflightChecker.autoDetectRepoRoot(
+            savedPath: root.appendingPathComponent("missing").path,
+            environment: [:],
+            searchSeeds: [nestedDir]
+        )
+        #expect(fromWalk?.standardizedFileURL == repoDir.standardizedFileURL)
+    }
+
+    @Test("autoDetectProdKeys checks env vars, home locations, and volumes while ignoring empty files")
+    func autoDetectProdKeys() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("nxcompile-keys-\(UUID().uuidString)", isDirectory: true)
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        let volumes = root.appendingPathComponent("volumes", isDirectory: true)
+        let emptyKeysDir = home.appendingPathComponent(".switch", isDirectory: true)
+        let ryujinxDir = home.appendingPathComponent("Library/Application Support/Ryujinx/system", isDirectory: true)
+        let volumeKeysDir = volumes.appendingPathComponent("SwitchDrive/keys", isDirectory: true)
+        try fm.createDirectory(at: emptyKeysDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: ryujinxDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: volumeKeysDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        // Empty 0-byte file should be ignored
+        let emptyKeys = emptyKeysDir.appendingPathComponent("prod.keys")
+        try Data().write(to: emptyKeys)
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: emptyKeys.path,
+            environment: [:],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == nil)
+
+        // Volume fallback when home has no valid keys
+        let volKeys = volumeKeysDir.appendingPathComponent("prod.keys")
+        try Data("keydata".utf8).write(to: volKeys)
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: nil,
+            environment: [:],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == volKeys.standardizedFileURL.path)
+
+        // Home emulator directory takes precedence over volumes
+        let ryuKeys = ryujinxDir.appendingPathComponent("prod.keys")
+        try Data("keydata".utf8).write(to: ryuKeys)
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: nil,
+            environment: [:],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == ryuKeys.standardizedFileURL.path)
+
+        // Env var takes precedence over home scan
+        let envKeys = root.appendingPathComponent("env-prod.keys")
+        try Data("keydata".utf8).write(to: envKeys)
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: nil,
+            environment: ["PROD_KEYS": envKeys.path],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == envKeys.standardizedFileURL.path)
+    }
+
+    @Test("autoDetectPython prefers repo .venv over PATH")
+    func autoDetectPython() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("nxcompile-py-\(UUID().uuidString)", isDirectory: true)
+        let repo = root.appendingPathComponent("nxnative", isDirectory: true)
+        let venvBin = repo.appendingPathComponent(".venv/bin", isDirectory: true)
+        let extraBin = root.appendingPathComponent("extra-bin", isDirectory: true)
+        try fm.createDirectory(at: venvBin, withIntermediateDirectories: true)
+        try fm.createDirectory(at: extraBin, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let extraPy = extraBin.appendingPathComponent("python3")
+        try "#!/bin/sh\nexit 0\n".write(to: extraPy, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: extraPy.path)
+
+        // Without .venv, prefers extraPath
+        #expect(PreflightChecker.autoDetectPython(
+            repoURL: repo,
+            repoExists: true,
+            extraPath: extraBin.path
+        ) == extraPy.path)
+
+        // With .venv, prefers .venv/bin/python3
+        let venvPy = venvBin.appendingPathComponent("python3")
+        try "#!/bin/sh\nexit 0\n".write(to: venvPy, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: venvPy.path)
+
+        #expect(PreflightChecker.autoDetectPython(
+            repoURL: repo,
+            repoExists: true,
+            extraPath: extraBin.path
+        ) == venvPy.path)
+    }
+}

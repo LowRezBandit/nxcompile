@@ -20,7 +20,7 @@ struct OnboardingSetupSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Welcome to nxCompile")
                         .font(.title3.weight(.semibold))
-                    Text("Configure your local paths before scanning and building games.")
+                    Text("Configure your local directories before scanning and building games.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -38,19 +38,47 @@ struct OnboardingSetupSheet: View {
                         chooseDirectories: true
                     )
 
+                    VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                        Text("Save Built Games To")
+                            .font(.callout.weight(.medium))
+
+                        Picker("Save Built Games To", selection: $manager.outputMode) {
+                            ForEach(BuildOutputMode.allCases, id: \.self) { mode in
+                                Text(mode.label).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+
+                        if manager.outputMode == .applications {
+                            Text("Built .app games are saved directly in /Applications.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            pathPickerRow(
+                                title: "Custom Output Folder",
+                                subtitle: "Built .app games are saved in a named subfolder here.",
+                                path: $manager.customGamesRootPath,
+                                chooseTitle: "Choose Custom Output Folder",
+                                chooseDirectories: true
+                            )
+                            .padding(.top, DesignSpacing.xs)
+                        }
+                    }
+
                     pathPickerRow(
-                        title: "NXNative Repository Folder",
-                        subtitle: "Local clone containing scripts/build_ipa_from_nsp.py",
+                        title: "nxnative Repository Folder",
+                        subtitle: "Local nxnative clone containing the latest build scripts and templates",
                         path: $manager.nxnativeRepoPath,
-                        chooseTitle: "Choose NXNative Repository",
+                        chooseTitle: "Choose nxnative Repository",
                         chooseDirectories: true
                     )
 
                     pathPickerRow(
                         title: "Switch 1 Keys (prod.keys — Optional)",
-                        subtitle: "Required only for Switch 1 titles",
+                        subtitle: "Required to build Switch 1 titles",
                         path: $manager.prodKeysPath,
-                        chooseTitle: "Choose prod.keys",
+                        chooseTitle: "Choose prod.keys file location",
                         chooseDirectories: false
                     )
 
@@ -58,6 +86,8 @@ struct OnboardingSetupSheet: View {
 
                     PreflightDiagnosticsView(manager: manager)
                 }
+                .padding(.leading, DesignSpacing.xs)
+                .padding(.trailing, DesignSpacing.md)
                 .padding(.vertical, DesignSpacing.xs)
             }
 
@@ -77,11 +107,14 @@ struct OnboardingSetupSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(manager.isRunningPreflight || hasRequiredFailures)
-                .help(hasRequiredFailures ? "Resolve required checks above to continue" : "Save paths and scan for games")
+                .help(
+                    hasRequiredFailures
+                        ? "Resolve required checks above to continue" : "Save paths and scan for games"
+                )
             }
         }
         .padding(DesignSpacing.lg)
-        .frame(minWidth: 540, idealWidth: 600, minHeight: 460, idealHeight: 540)
+        .frame(minWidth: 600, idealWidth: 660, minHeight: 540, idealHeight: 620)
         .task {
             manager.runPreflightChecks()
         }
@@ -111,7 +144,9 @@ struct OnboardingSetupSheet: View {
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                 Button("Choose…") {
-                    choosePath(title: chooseTitle, initialPath: path.wrappedValue, chooseDirectories: chooseDirectories) { selected in
+                    choosePath(
+                        title: chooseTitle, initialPath: path.wrappedValue, chooseDirectories: chooseDirectories
+                    ) { selected in
                         path.wrappedValue = selected
                     }
                 }
@@ -123,7 +158,9 @@ struct OnboardingSetupSheet: View {
         }
     }
 
-    private func choosePath(title: String, initialPath: String, chooseDirectories: Bool, onSelect: (String) -> Void) {
+    private func choosePath(
+        title: String, initialPath: String, chooseDirectories: Bool, onSelect: (String) -> Void
+    ) {
         let panel = NSOpenPanel()
         panel.title = title
         panel.canChooseFiles = !chooseDirectories
@@ -132,9 +169,10 @@ struct OnboardingSetupSheet: View {
         panel.canCreateDirectories = chooseDirectories
         let trimmed = initialPath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            let initialURL = chooseDirectories
-                ? URL(fileURLWithPath: trimmed)
-                : URL(fileURLWithPath: trimmed).deletingLastPathComponent()
+            let initialURL =
+                chooseDirectories
+                    ? URL(fileURLWithPath: trimmed)
+                    : URL(fileURLWithPath: trimmed).deletingLastPathComponent()
             if FileManager.default.fileExists(atPath: initialURL.path) {
                 panel.directoryURL = initialURL
             }
@@ -149,8 +187,14 @@ struct OnboardingSetupSheet: View {
     #Preview("Onboarding Sheet") {
         let manager = BuildManager(previewGames: [])
         manager.preflightChecks = [
-            PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .failed, detail: "Folder not found", isRequired: true),
-            PreflightCheckItem(id: "sources", title: "Game Sources Folder", status: .passed, detail: "/Games/_sources", isRequired: true),
+            PreflightCheckItem(
+                id: "repo", title: "NXNative Repository", status: .failed, detail: "Folder not found",
+                isRequired: true
+            ),
+            PreflightCheckItem(
+                id: "sources", title: "Game Sources Folder", status: .passed, detail: "/Games/_sources",
+                isRequired: true
+            ),
         ]
         return OnboardingSetupSheet(manager: manager)
     }

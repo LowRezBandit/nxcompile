@@ -196,7 +196,8 @@ struct LogPaneView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(displayedLog.isEmpty)
-                .help("Jump to next error")
+                .keyboardShortcut("e", modifiers: .command)
+                .help("Jump to next error (⌘E)")
                 .accessibilityLabel("Jump to next error")
 
                 Toggle(isOn: $showIssuesOnly) {
@@ -213,7 +214,8 @@ struct LogPaneView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(displayedLog.isEmpty)
-                .help(showIssuesOnly ? "Showing errors & warnings only" : "Filter to errors & warnings")
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .help(showIssuesOnly ? "Showing errors & warnings only (⇧⌘E)" : "Filter to errors & warnings (⇧⌘E)")
                 .accessibilityLabel("Filter errors and warnings")
                 .accessibilityValue(showIssuesOnly ? "On, \(issueCount) issues" : "Off, \(issueCount) issues")
             }
@@ -223,49 +225,40 @@ struct LogPaneView: View {
                 .frame(height: 14)
 
             HStack(spacing: DesignSpacing.xs) {
-                Toggle(isOn: $logWrapLines) {
-                    Image(systemName: "arrow.turn.down.left")
-                        .frame(width: 14, height: 14)
-                }
-                .toggleStyle(.button)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(logWrapLines ? "Line wrapping on" : "Line wrapping off (horizontal scroll)")
-                .accessibilityLabel("Wrap log lines")
-                .accessibilityValue(logWrapLines ? "On" : "Off")
+                Menu {
+                    Toggle("Wrap Lines", isOn: $logWrapLines)
 
-                Button {
-                    logFontSize = max(Self.minFontSize, logFontSize - 1.0)
+                    Divider()
+
+                    Button {
+                        logFontSize = min(Self.maxFontSize, logFontSize + 1.0)
+                    } label: {
+                        Label("Increase Font Size", systemImage: "textformat.size.larger")
+                    }
+                    .disabled(logFontSize >= Self.maxFontSize)
+                    .keyboardShortcut("=", modifiers: .command)
+
+                    Button {
+                        logFontSize = max(Self.minFontSize, logFontSize - 1.0)
+                    } label: {
+                        Label("Decrease Font Size", systemImage: "textformat.size.smaller")
+                    }
+                    .disabled(logFontSize <= Self.minFontSize)
+                    .keyboardShortcut("-", modifiers: .command)
+
+                    Button("Reset Font Size") {
+                        logFontSize = 11.5
+                    }
+                    .disabled(logFontSize == 11.5)
+                    .keyboardShortcut("0", modifiers: .command)
                 } label: {
-                    Image(systemName: "textformat.size.smaller")
+                    Image(systemName: "textformat.size")
                         .frame(width: 14, height: 14)
                 }
-                .buttonStyle(.bordered)
+                .menuStyle(.borderedButton)
                 .controlSize(.small)
-                .disabled(logFontSize <= Self.minFontSize)
-                .keyboardShortcut("-", modifiers: .command)
-                .help("Decrease log font size (⌘-)")
-                .accessibilityLabel("Decrease log font size")
-
-                Button {
-                    logFontSize = min(Self.maxFontSize, logFontSize + 1.0)
-                } label: {
-                    Image(systemName: "textformat.size.larger")
-                        .frame(width: 14, height: 14)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(logFontSize >= Self.maxFontSize)
-                .keyboardShortcut("=", modifiers: .command)
-                .help("Increase log font size (⌘+)")
-                .accessibilityLabel("Increase log font size")
-            }
-            .fixedSize()
-
-            Divider()
-                .frame(height: 14)
-
-            HStack(spacing: DesignSpacing.xs) {
+                .help("Log display options (Wrap Lines, Font Size)")
+                .accessibilityLabel("Log display options")
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(LogFormatter.stripANSI(displayedLog), forType: .string)

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SidebarPaneView: View {
@@ -253,7 +254,7 @@ struct SidebarPaneView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(selection: $manager.selectedGameID) {
+            List(selection: listSelectionBinding) {
                 ForEach($manager.games) { $game in
                     if matchesSidebarFilter(game) {
                         SidebarGameRow(game: $game, manager: manager, isListFocused: isGameListFocused)
@@ -270,28 +271,38 @@ struct SidebarPaneView: View {
         }
     }
 
+    private var listSelectionBinding: Binding<Set<String>> {
+        Binding(
+            get: { manager.highlightedGameIDs },
+            set: { newSelection in
+                let previous = manager.highlightedGameIDs
+                manager.highlightedGameIDs = newSelection
+                if newSelection.count == 1 {
+                    manager.selectedGameID = newSelection.first
+                } else if newSelection.isEmpty {
+                    manager.selectedGameID = nil
+                } else {
+                    let newlyAdded = newSelection.subtracting(previous)
+                    if let addedID = newlyAdded.first {
+                        manager.selectedGameID = addedID
+                    } else if let current = manager.selectedGameID, !newSelection.contains(current) {
+                        manager.selectedGameID = newSelection.first
+                    }
+                }
+            }
+        )
+    }
+
     private var bottomActionBar: some View {
-        HStack(spacing: DesignSpacing.sm) {
-            if manager.isBuilding {
-                Button {
-                    manager.buildSelected(matching: visibleGameIDs)
-                } label: {
-                    Label("Add Selected to Queue (\(actionableSelectedCount))", systemImage: "plus.circle")
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut("b", modifiers: .command)
-                .disabled(actionableSelectedCount == 0 || visibleGames.isEmpty)
-                .help("Add checked games to the build queue (⌘B)")
+        let hasActionableSelection = actionableSelectedCount > 0 && !visibleGames.isEmpty
+
+        return HStack(spacing: DesignSpacing.sm) {
+            if hasActionableSelection {
+                primaryBatchButton
+                    .buttonStyle(.borderedProminent)
             } else {
-                Button {
-                    manager.buildSelected(matching: visibleGameIDs)
-                } label: {
-                    Label("Build Selected (\(actionableSelectedCount))", systemImage: "hammer")
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut("b", modifiers: .command)
-                .disabled(actionableSelectedCount == 0 || visibleGames.isEmpty)
-                .help("Build checked games (⌘B)")
+                primaryBatchButton
+                    .buttonStyle(.bordered)
             }
 
             if failedCount > 0 {
@@ -305,10 +316,43 @@ struct SidebarPaneView: View {
                 .help("Re-queue all failed builds")
             }
 
+            if manager.highlightedGameIDs.count > 1 {
+                let highlighted = manager.highlightedGameIDs
+                Menu("Selection (\(highlighted.count))") {
+                    Button("Add Selected to Queue (\(highlighted.count))") {
+                        manager.enqueueHighlighted(highlighted)
+                    }
+                    Divider()
+                    Button("Check Selected (\(highlighted.count))") {
+                        manager.setChecked(true, for: highlighted)
+                    }
+                    Button("Uncheck Selected (\(highlighted.count))") {
+                        manager.setChecked(false, for: highlighted)
+                    }
+                }
+                .menuStyle(.borderedButton)
+                .help("Actions for highlighted games")
+            }
+
             Spacer()
         }
         .padding(DesignSpacing.md)
         .background(DesignSurface.panelChrome)
+    }
+
+    private var primaryBatchButton: some View {
+        Button {
+            manager.buildSelected(matching: visibleGameIDs)
+        } label: {
+            if manager.isBuilding {
+                Label("Add Selected to Queue (\(actionableSelectedCount))", systemImage: "plus.circle")
+            } else {
+                Label("Build Selected (\(actionableSelectedCount))", systemImage: "hammer")
+            }
+        }
+        .keyboardShortcut("b", modifiers: .command)
+        .disabled(actionableSelectedCount == 0 || visibleGames.isEmpty)
+        .help(manager.isBuilding ? "Add checked games to the build queue (⌘B)" : "Build checked games (⌘B)")
     }
 }
 
@@ -319,11 +363,11 @@ private struct SidebarGameRow: View {
     @Environment(\.controlActiveState) private var controlActiveState
 
     private var isHighlightedSelection: Bool {
-        manager.selectedGameID == game.id && controlActiveState != .inactive && isListFocused
+        manager.highlightedGameIDs.contains(game.id) && controlActiveState != .inactive && isListFocused
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: DesignSpacing.sm) {
             let effectiveName = manager.effectiveAppName(for: game)
 
             Toggle("", isOn: Binding(
@@ -338,100 +382,120 @@ private struct SidebarGameRow: View {
             .help("Include in batch build")
             .accessibilityLabel("Select \(effectiveName) for batch build")
 
-            if let img = game.iconImage {
-                Image(nsImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 34, height: 34)
-                    .clipShape(.rect(cornerRadius: 7))
-            } else {
-                Image(systemName: "gamecontroller")
-                    .frame(width: 34, height: 34)
-                    .foregroundStyle(.secondary)
-            }
+            HStack(spacing: DesignSpacing.sm) {
+                if let img = game.iconImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 34, height: 34)
+                        .clipShape(.rect(cornerRadius: 7))
+                } else {
+                    Image(systemName: "gamecontroller")
+                        .frame(width: 34, height: 34)
+                        .foregroundStyle(.secondary)
+                }
 
-            VStack(alignment: .leading, spacing: DesignSpacing.xs) {
-                let isSelected = isHighlightedSelection
+                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                    let isSelected = isHighlightedSelection
 
-                HStack(spacing: DesignSpacing.xs) {
-                    HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.xs) {
-                        Text(effectiveName)
-                            .font(.body.weight(.medium))
-                            .lineLimit(1)
+                    HStack(spacing: DesignSpacing.xs) {
+                        HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.xs) {
+                            Text(effectiveName)
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
 
-                        if let versionText = builtVersionText {
-                            Text(versionText)
+                            if let versionText = builtVersionText {
+                                Text(versionText)
+                                    .font(.caption)
+                                    .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+
+                        Spacer(minLength: DesignSpacing.xs)
+
+                        trailingBadges
+                            .fixedSize()
+                    }
+
+                    HStack(spacing: DesignSpacing.xs) {
+                        let sourceKinds = Set(game.sourcePackages.flatMap(\.kinds)).sorted()
+
+                        if !metadataSummaryText(sourceKinds: sourceKinds).isEmpty {
+                            Text(metadataSummaryText(sourceKinds: sourceKinds))
                                 .font(.caption)
                                 .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
                                 .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+
+                        if sourceKinds.isEmpty {
+                            warningPill("No sources", isSelected: isSelected)
                                 .fixedSize()
+                                .help("No .nsp / .xci / .nsz / .nup source files detected")
+                                .accessibilityLabel("No source files detected")
+                        }
+
+                        if game.buildInfo.isEmpty {
+                            Text("Not built")
+                                .sidebarCapsulePill(tint: .orange, isSelected: isSelected)
+                                .fixedSize()
+                                .help("Game has not been built yet")
+                        }
+
+                        if let updateVer = game.availableUpdateVersion {
+                            Text("↑ \(updateVer)")
+                                .sidebarCapsulePill(tint: .orange, isSelected: isSelected)
+                                .fixedSize()
+                                .help("Update \(updateVer) available in source folder")
                         }
                     }
-
-                    Spacer(minLength: DesignSpacing.xs)
-
-                    trailingBadges
-                        .fixedSize()
                 }
-
-                HStack(spacing: 5) {
-                    let isSw2 = manager.effectiveIsSwitch2(for: game)
-                    Text(isSw2 ? "Switch 2" : "Switch 1")
-                        .sidebarCapsulePill(tint: .secondary, isSelected: isSelected, backgroundOpacity: 0.12)
-                        .fixedSize()
-                        .help(isSw2 ? "Switch 2 (builds without prod.keys)" : "Switch 1 (builds with prod.keys)")
-                        .accessibilityLabel(isSw2 ? "Switch 2" : "Switch 1")
-
-                    let sourceKinds = Set(game.sourcePackages.flatMap(\.kinds)).sorted()
-                    if sourceKinds.isEmpty {
-                        warningPill("No sources", isSelected: isSelected)
-                            .fixedSize()
-                            .help("No .nsp / .xci / .nsz / .nup source files detected")
-                            .accessibilityLabel("No source files detected")
-                    } else {
-                        HStack(spacing: 3) {
-                            ForEach(Array(sourceKinds.enumerated()), id: \.element) { index, kind in
-                                if index > 0 {
-                                    Text("+")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
-                                }
-                                Text(kind.label)
-                                    .sidebarCapsulePill(tint: kind.color, isSelected: isSelected)
-                            }
-                        }
-                        .fixedSize()
-                    }
-
-                    if game.buildInfo.isEmpty {
-                        Text("Not built")
-                            .sidebarCapsulePill(tint: .orange, isSelected: isSelected)
-                            .fixedSize()
-                            .help("Game has not been built yet")
-                    } else if let sizeText = builtSizeText {
-                        Text(sizeText)
-                            .font(.caption)
-                            .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
-                            .lineLimit(1)
-                    }
-
-                    if let updateVer = game.availableUpdateVersion {
-                        Text("↑ \(updateVer)")
-                            .sidebarCapsulePill(tint: .orange, isSelected: isSelected)
-                            .fixedSize()
-                            .help("Update \(updateVer) available in source folder")
-                    }
-                }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture(count: 1).onEnded {
+                    let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+                    guard !modifiers.contains(.command), !modifiers.contains(.shift) else {
+                        return
+                    }
+                    manager.highlightedGameIDs = [game.id]
+                    manager.selectedGameID = game.id
+                    if NSApp.currentEvent?.clickCount == 2 {
+                        enqueueOnDoubleClick()
+                    }
+                }
+            )
+            .accessibilityAction(named: "Add to Build Queue") {
+                enqueueOnDoubleClick()
+            }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, DesignSpacing.xs)
+    }
+
+    private func enqueueOnDoubleClick() {
+        let activeStatus = manager.queueItem(for: game.id)?.status
+        guard activeStatus != .queued, activeStatus != .building else { return }
+        manager.enqueueGames(ids: [game.id], clearCheckboxes: false)
+    }
+
+    private func metadataSummaryText(sourceKinds: [SourcePackageKind]) -> String {
+        var parts: [String] = [manager.effectiveIsSwitch2(for: game) ? "Switch 2" : "Switch 1"]
+        if !sourceKinds.isEmpty {
+            parts.append(sourceKinds.map(\.label).joined(separator: " + "))
+        }
+        if !game.buildInfo.isEmpty, let sizeText = builtSizeText {
+            parts.append(sizeText)
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func warningPill(_ text: String, isSelected: Bool) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: DesignSpacing.xs) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .imageScale(.small)
+                .font(.caption2)
             Text(text)
         }
         .sidebarCapsulePill(tint: .orange, isSelected: isSelected)
@@ -486,10 +550,10 @@ private struct SidebarGameRow: View {
 
 private extension View {
     func sidebarCapsulePill(tint: Color, isSelected: Bool, backgroundOpacity: Double = 0.14) -> some View {
-        font(.caption2.weight(.semibold))
+        font(.caption.weight(.medium))
             .foregroundStyle(isSelected ? Color.white : tint)
             .padding(.horizontal, 7)
-            .padding(.vertical, 2)
+            .padding(.vertical, 3)
             .background(
                 isSelected ? Color.white.opacity(0.22) : tint.opacity(backgroundOpacity),
                 in: Capsule()

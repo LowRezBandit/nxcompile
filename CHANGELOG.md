@@ -6,14 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
 ### Added
 
 - **Custom `build.sh` Override:** Automatic detection of `build.sh` in source game folders (including folders without `.nsp`, `.xci`, `.nsz`, or `.nup` files) to override the default `nxnative` build process, executing `/bin/bash build.sh` in the game folder and deploying any produced `.app` bundle to the configured output directory. Useful for applying ips patches, custom build scripts, or other pre/post-processing steps not supported by nxnative.
 - **Custom `build.sh` Editor:** Built-in `CustomBuildScriptEditorSheet` to view, edit, or create `build.sh` (with `0755` permissions), accessible from the **Custom Build** badge in `GameHeaderCard`, the **Technical Details** popover, and the **Edit / Create build.sh…** menu item.
+- **Structured Build Progress & ETA:** Added NDJSON `--progress json` event parsing (`BuildProgressEvent`) with per-stage progress and ETA reporting across `BuildManager`, `BuildQueueView`, and `LogPaneView`.
+- **Preflight & Lint Coverage:** Expanded `PreflightChecker` diagnostics and added `Tests/PreflightCheckerTests.swift`, plus SwiftFormat and SwiftLint checks in CI (`.github/workflows/ci.yml`).
 
 ### Changed
 
 - **Build Artifact Cleanup:** `Delete Build Folders` and `Clean All Build Folders` now also detect and remove `*.app.key` artifact files in game source folders.
+- **Onboarding, Settings & `env.txt` Editor:** Refined `OnboardingSetupSheet`, `SettingsView`, `PreflightDiagnosticsView`, `SidebarPaneView`, and added a warning banner to the `env.txt` editor window.
 
 ## [1.0.0] - 2026-12-01
 

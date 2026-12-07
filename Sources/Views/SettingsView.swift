@@ -3,147 +3,58 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var manager: BuildManager
-    @State private var showResetConfirm = false
 
-    private func pathExists(_ path: String, isDirectory: Bool) -> Bool {
-        var isDir: ObjCBool = false
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDir)
-            && isDir.boolValue == isDirectory
-    }
+    private enum SettingsTab: String, CaseIterable, Identifiable {
+        case general
+        case buildTools
+        case healthCheck
 
-    private func revealPath(_ path: String) {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        manager.revealInFinder(URL(fileURLWithPath: trimmed))
-    }
-
-    private func choosePath(
-        title: String, initialPath: String, chooseDirectories: Bool, onSelect: (String) -> Void
-    ) {
-        let panel = NSOpenPanel()
-        panel.title = title
-        panel.canChooseFiles = !chooseDirectories
-        panel.canChooseDirectories = chooseDirectories
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = chooseDirectories
-        let initialURL =
-            chooseDirectories
-                ? URL(fileURLWithPath: initialPath)
-                : URL(fileURLWithPath: initialPath).deletingLastPathComponent()
-        if FileManager.default.fileExists(atPath: initialURL.path) {
-            panel.directoryURL = initialURL
+        var id: String {
+            rawValue
         }
-        if panel.runModal() == .OK, let url = panel.url {
-            onSelect(url.path)
+
+        var title: String {
+            switch self {
+            case .general: "General Settings"
+            case .buildTools: "Nxnative Build Tools"
+            case .healthCheck: "Environment Health Check"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .general: "gearshape"
+            case .buildTools: "wrench.and.screwdriver"
+            case .healthCheck: "stethoscope"
+            }
         }
     }
+
+    @SceneStorage("settingsSelectedTab") private var selectedTab: SettingsTab = .general
 
     var body: some View {
-        Form {
-            Section("Directories") {
-                pathFieldRow(
-                    title: "Game Sources Folder",
-                    path: $manager.sourcesPath,
-                    chooseTitle: "Choose Sources Folder",
-                    chooseDirectories: true
-                )
+        VStack(spacing: 0) {
+            settingsTabBar
+            Divider()
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Build Output Location", selection: $manager.outputMode) {
-                        ForEach(BuildOutputMode.allCases, id: \.self) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(manager.isBuilding)
-
-                    if manager.outputMode == .applications {
-                        HStack(spacing: 6) {
-                            pathStatusLabel(for: BuildManager.defaultGamesRootPath, isDirectory: true)
-                            Spacer()
-                            Button {
-                                revealPath(BuildManager.defaultGamesRootPath)
-                            } label: {
-                                Label("Open", systemImage: "folder")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .help("Reveal /Applications in Finder")
-                        }
-                        Text("Built .app bundles are placed directly in /Applications.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        pathFieldRow(
-                            title: "Custom Output Folder",
-                            path: $manager.customGamesRootPath,
-                            chooseTitle: "Choose Custom Output Folder",
-                            chooseDirectories: true,
-                            helperText: "Built .app bundles are placed in a named subfolder under this folder."
-                        )
-                    }
+            Group {
+                switch selectedTab {
+                case .general:
+                    GeneralSettingsTab(manager: manager)
+                case .buildTools:
+                    BuildToolsSettingsTab(manager: manager)
+                case .healthCheck:
+                    HealthCheckSettingsTab(manager: manager)
                 }
             }
-
-            Section("NXNative Build Runner Settings") {
-                pathFieldRow(
-                    title: "NXNative Repo Folder",
-                    path: $manager.nxnativeRepoPath,
-                    chooseTitle: "Choose NXNative Repo Folder",
-                    chooseDirectories: true
-                )
-
-                repoStatusRow
-
-                pathFieldRow(
-                    title: "Switch 1 Keys (prod.keys)",
-                    path: $manager.prodKeysPath,
-                    chooseTitle: "Choose prod.keys",
-                    chooseDirectories: false,
-                    foundText: "Keys file found",
-                    missingText: "Keys file not found"
-                )
-            }
-
-            Section("Build Environment") {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Extra PATH (colon-separated)")
-                        .font(.callout.weight(.medium))
-                    TextField("", text: $manager.extraPath)
-                        .labelsHidden()
-                        .multilineTextAlignment(.leading)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(manager.isBuilding)
-                    Text("Prepended to PATH when running builds.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Preflight Diagnostics") {
-                PreflightDiagnosticsView(manager: manager)
-            }
-
-            Section {
-                HStack {
-                    Button("Reset to Defaults…") {
-                        showResetConfirm = true
-                    }
-                    .disabled(manager.isBuilding)
-
-                    Spacer()
-
-                    Button("Reload Games") {
-                        manager.loadGames()
-                    }
-                    .disabled(manager.isBuilding)
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .formStyle(.grouped)
-        .frame(width: 620)
-        .fixedSize(horizontal: false, vertical: true)
+        .navigationTitle("nxCompile Settings")
+        .frame(
+            minWidth: 620, idealWidth: 640, maxWidth: .infinity, minHeight: 520, idealHeight: 700,
+            maxHeight: .infinity
+        )
+        .background(SettingsWindowAccessor())
         .task {
             manager.runPreflightChecks()
             manager.refreshNXNativeRepoStatus()
@@ -161,90 +72,260 @@ struct SettingsView: View {
         .onChange(of: manager.extraPath) { _, _ in
             manager.runPreflightChecks()
         }
+    }
+
+    private var settingsTabBar: some View {
+        HStack(spacing: DesignSpacing.xs) {
+            ForEach(SettingsTab.allCases) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    selectedTab = tab
+                } label: {
+                    HStack(spacing: DesignSpacing.xs) {
+                        Image(systemName: tab.systemImage)
+                            .font(.callout)
+                            .symbolVariant(isSelected ? .fill : .none)
+                        Text(tab.title)
+                            .font(.callout.weight(isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, DesignSpacing.sm)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7)
+                            .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+                    )
+                    .contentShape(.rect(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityLabel(tab.title)
+            }
+        }
+        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, DesignSpacing.sm)
+        .background(DesignSurface.panelChrome)
+    }
+}
+
+private struct SettingsWindowAccessor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        Task { @MainActor in
+            configureWindow(view.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        Task { @MainActor in
+            configureWindow(nsView.window)
+        }
+    }
+
+    @MainActor
+    private func configureWindow(_ window: NSWindow?) {
+        guard let window else { return }
+        if !window.styleMask.contains(.resizable) {
+            window.styleMask.insert(.resizable)
+        }
+        window.minSize = NSSize(width: 620, height: 520)
+    }
+}
+
+private struct GeneralSettingsTab: View {
+    @Bindable var manager: BuildManager
+    @State private var showResetConfirm = false
+
+    var body: some View {
+        Form {
+            Section("Game Folders") {
+                SettingsPathRow(
+                    title: "Game Sources Folder",
+                    path: $manager.sourcesPath,
+                    chooseTitle: "Choose Game Sources Folder",
+                    chooseDirectories: true,
+                    isDisabled: manager.isBuilding,
+                    helperText: "Folder containing your Switch game files (.nsp, .xci, .nsz, .nup).",
+                    onReveal: { manager.revealInFinder($0) }
+                )
+
+                VStack(alignment: .leading, spacing: DesignSpacing.sm) {
+                    Picker("Save Built Games To", selection: $manager.outputMode) {
+                        ForEach(BuildOutputMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(manager.isBuilding)
+
+                    if manager.outputMode == .applications {
+                        HStack(spacing: DesignSpacing.sm) {
+                            SettingsPathStatusLabel(
+                                path: BuildManager.defaultGamesRootPath,
+                                isDirectory: true
+                            )
+                            Spacer()
+                            Button {
+                                manager.revealInFinder(URL(fileURLWithPath: BuildManager.defaultGamesRootPath))
+                            } label: {
+                                Label("Open", systemImage: "folder")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Reveal /Applications in Finder")
+                            .accessibilityLabel("Open Applications folder in Finder")
+                        }
+                        Text("Built .app games are saved directly in /Applications.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        SettingsPathRow(
+                            title: "Custom Output Folder",
+                            path: $manager.customGamesRootPath,
+                            chooseTitle: "Choose Custom Output Folder",
+                            chooseDirectories: true,
+                            isDisabled: manager.isBuilding,
+                            helperText: "Built .app games are saved in a named subfolder here.",
+                            onReveal: { manager.revealInFinder($0) }
+                        )
+                    }
+                }
+            }
+
+            Section {
+                HStack {
+                    Button("Reset Settings…") {
+                        showResetConfirm = true
+                    }
+                    .disabled(manager.isBuilding)
+                    .help("Restore all folder paths and build tool settings to defaults")
+
+                    Spacer()
+
+                    Button("Rescan Library") {
+                        manager.loadGames()
+                    }
+                    .disabled(manager.isBuilding)
+                    .help("Rescan your game sources and built apps")
+                }
+            }
+        }
+        .formStyle(.grouped)
         .confirmationDialog(
-            "Reset all paths to defaults?",
+            "Reset all settings to defaults?",
             isPresented: $showResetConfirm,
             titleVisibility: .visible
         ) {
-            Button("Reset to Defaults", role: .destructive) {
+            Button("Reset Settings", role: .destructive) {
                 manager.resetPathsToDefaults()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "This will reset Build Output Location to Applications and restore the default Sources, NXNative Repo, Keys, and Extra PATH values."
+                "This resets Save Built Apps To back to Applications and clears your custom Game Sources, NXNative, Keys, Signing, and Tool Folder settings."
             )
         }
     }
+}
 
-    @ViewBuilder
-    private func pathFieldRow(
-        title: String,
-        path: Binding<String>,
-        chooseTitle: String,
-        chooseDirectories: Bool,
-        helperText: String? = nil,
-        foundText: String = "Folder found",
-        missingText: String = "Folder not found"
-    ) -> some View {
-        let exists = pathExists(path.wrappedValue, isDirectory: chooseDirectories)
+private struct BuildToolsSettingsTab: View {
+    @Bindable var manager: BuildManager
 
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(.callout.weight(.medium))
+    var body: some View {
+        Form {
+            Section("NXNative") {
+                SettingsPathRow(
+                    title: "NXNative Folder",
+                    path: $manager.nxnativeRepoPath,
+                    chooseTitle: "Choose NXNative Folder",
+                    chooseDirectories: true,
+                    isDisabled: manager.isBuilding,
+                    helperText: "Local nxnative folder used to convert and package games.",
+                    isValidOverride: PreflightChecker.isValidRepoRoot(
+                        URL(
+                            fileURLWithPath: manager.nxnativeRepoPath.trimmingCharacters(
+                                in: .whitespacesAndNewlines
+                            )
+                        )
+                    ),
+                    foundText: "Ready to build",
+                    missingText: "Missing required build scripts (build_ipa_from_nsp.py or settings.tsv)",
+                    onReveal: { manager.revealInFinder($0) }
+                )
 
-            HStack(spacing: 8) {
-                TextField("", text: path)
+                repoStatusRow
+            }
+
+            Section("Keys & Signing") {
+                SettingsPathRow(
+                    title: "Switch 1 Keys (prod.keys)",
+                    path: $manager.prodKeysPath,
+                    chooseTitle: "Choose prod.keys",
+                    chooseDirectories: false,
+                    isDisabled: manager.isBuilding,
+                    helperText: "Only needed for Switch 1 games. Switch 2 games build without it.",
+                    isOptional: true,
+                    foundText: "Keys file found",
+                    missingText: "Optional — not selected",
+                    onReveal: { manager.revealInFinder($0) }
+                )
+
+                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                    Text("App Signing Identity (Optional)")
+                        .font(.callout.weight(.medium))
+                    TextField(
+                        "App Signing Identity",
+                        text: $manager.macSignIdentity,
+                        prompt: Text("Leave blank unless you have a local signing certificate")
+                    )
                     .labelsHidden()
                     .multilineTextAlignment(.leading)
                     .textFieldStyle(.roundedBorder)
                     .disabled(manager.isBuilding)
-
-                Button("Choose…") {
-                    choosePath(
-                        title: chooseTitle, initialPath: path.wrappedValue, chooseDirectories: chooseDirectories
-                    ) { selected in
-                        path.wrappedValue = selected
-                    }
+                    .accessibilityLabel("App Signing Identity")
+                    .accessibilityHint("Optional local macOS signing certificate name")
+                    Text("Optional: signs built apps with a local macOS certificate.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .disabled(manager.isBuilding)
-
-                Button {
-                    revealPath(path.wrappedValue)
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .disabled(!exists)
-                .help("Reveal in Finder")
             }
 
-            if let helperText {
-                Text(helperText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Section("Advanced") {
+                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                    Text("Additional Tool Folders (PATH)")
+                        .font(.callout.weight(.medium))
+                    TextField("", text: $manager.extraPath)
+                        .labelsHidden()
+                        .multilineTextAlignment(.leading)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(manager.isBuilding)
+                        .accessibilityLabel("Additional Tool Folders")
+                        .accessibilityHint(
+                            "Colon-separated folders searched for build tools like Homebrew or Python"
+                        )
+                    Text("Extra folders searched for tools like Homebrew or Python (separated by :).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-
-            pathStatusLabel(
-                for: path.wrappedValue,
-                isDirectory: chooseDirectories,
-                foundText: foundText,
-                missingText: missingText
-            )
         }
+        .formStyle(.grouped)
     }
 
     private var repoStatusRow: some View {
         VStack(alignment: .leading, spacing: DesignSpacing.xs) {
             HStack(spacing: DesignSpacing.sm) {
                 if let status = manager.repoStatus {
-                    Label("\(status.branch) · \(status.commitHash)", systemImage: "arrow.triangle.branch")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                    MetadataPill(
+                        icon: "arrow.triangle.branch", text: "\(status.branch) · \(status.commitHash)"
+                    )
                 } else {
-                    Text("Git status unavailable")
+                    Text("Version info unavailable")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -259,13 +340,13 @@ struct SettingsView: View {
                 Button {
                     manager.pullNXNativeRepoUpdates()
                 } label: {
-                    Label("Pull Updates", systemImage: "arrow.down.circle")
+                    Label("Update NXNative", systemImage: "arrow.down.circle")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(manager.isBuilding || manager.isPullingRepoUpdates || manager.repoStatus == nil)
-                .help("Run git pull --ff-only in the NXNative repo folder")
-                .accessibilityLabel("Pull NXNative repository updates")
+                .help("Download the latest updates for your NXNative folder")
+                .accessibilityLabel("Update NXNative folder")
             }
 
             if let message = manager.repoUpdateMessage, !message.isEmpty {
@@ -276,20 +357,175 @@ struct SettingsView: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func pathStatusLabel(
-        for path: String,
-        isDirectory: Bool,
-        foundText: String = "Folder found",
-        missingText: String = "Folder not found"
-    ) -> some View {
-        let exists = pathExists(path, isDirectory: isDirectory)
-        Label(
-            exists ? foundText : missingText,
-            systemImage: exists ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-        )
-        .font(.caption)
-        .foregroundStyle(exists ? .green : .orange)
+private struct HealthCheckSettingsTab: View {
+    @Bindable var manager: BuildManager
+
+    var body: some View {
+        Form {
+            Section {
+                PreflightDiagnosticsView(manager: manager)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
+
+private struct SettingsPathRow: View {
+    let title: String
+    @Binding var path: String
+    let chooseTitle: String
+    let chooseDirectories: Bool
+    let isDisabled: Bool
+    var helperText: String?
+    var isValidOverride: Bool?
+    var isOptional: Bool = false
+    var foundText: String = "Folder found"
+    var missingText: String = "Folder not found"
+    let onReveal: (URL) -> Void
+
+    private var existsOnDisk: Bool {
+        var isDir: ObjCBool = false
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDir)
+            && isDir.boolValue == chooseDirectories
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignSpacing.sm) {
+            Text(title)
+                .font(.callout.weight(.medium))
+
+            HStack(spacing: DesignSpacing.sm) {
+                TextField("", text: $path)
+                    .labelsHidden()
+                    .multilineTextAlignment(.leading)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(isDisabled)
+                    .accessibilityLabel(title)
+
+                Button("Choose…") {
+                    choosePath()
+                }
+                .disabled(isDisabled)
+                .accessibilityLabel("Choose \(title)")
+
+                Button {
+                    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    onReveal(URL(fileURLWithPath: trimmed))
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .disabled(!existsOnDisk)
+                .help("Reveal in Finder")
+                .accessibilityLabel("Reveal \(title) in Finder")
+            }
+
+            if let helperText {
+                Text(helperText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            SettingsPathStatusLabel(
+                path: path,
+                isDirectory: chooseDirectories,
+                isValidOverride: isValidOverride,
+                isOptional: isOptional,
+                foundText: foundText,
+                missingText: missingText
+            )
+        }
+    }
+
+    private func choosePath() {
+        let panel = NSOpenPanel()
+        panel.title = chooseTitle
+        panel.canChooseFiles = !chooseDirectories
+        panel.canChooseDirectories = chooseDirectories
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = chooseDirectories
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            let initialURL =
+                chooseDirectories
+                    ? URL(fileURLWithPath: trimmed)
+                    : URL(fileURLWithPath: trimmed).deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: initialURL.path) {
+                panel.directoryURL = initialURL
+            }
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            path = url.path
+        }
+    }
+}
+
+private struct SettingsPathStatusLabel: View {
+    let path: String
+    let isDirectory: Bool
+    var isValidOverride: Bool?
+    var isOptional: Bool = false
+    var foundText: String = "Folder found"
+    var missingText: String = "Folder not found"
+
+    private var isValid: Bool {
+        if let isValidOverride {
+            return isValidOverride
+        }
+        var isDir: ObjCBool = false
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDir)
+            && isDir.boolValue == isDirectory
+    }
+
+    var body: some View {
+        let iconName =
+            isValid
+                ? "checkmark.circle.fill" : (isOptional ? "info.circle" : "exclamationmark.triangle.fill")
+        let tint: Color = isValid ? .green : (isOptional ? .secondary : .orange)
+        Label(isValid ? foundText : missingText, systemImage: iconName)
+            .font(.caption)
+            .foregroundStyle(tint)
+    }
+}
+
+#if DEBUG
+    #Preview("Settings — Tabbed") {
+        let manager = BuildManager(previewGames: [])
+        manager.repoStatus = NXNativeRepoStatus(branch: "main", commitHash: "a1b2c3d")
+        return SettingsView(manager: manager)
+    }
+
+    #Preview("Settings — General (Light)") {
+        let manager = BuildManager(previewGames: [])
+        return GeneralSettingsTab(manager: manager)
+            .frame(width: 600, height: 420)
+    }
+
+    #Preview("Settings — Build Tools (Dark)") {
+        let manager = BuildManager(previewGames: [])
+        manager.repoStatus = NXNativeRepoStatus(branch: "main", commitHash: "a1b2c3d")
+        return BuildToolsSettingsTab(manager: manager)
+            .frame(width: 600, height: 480)
+            .preferredColorScheme(.dark)
+    }
+
+    #Preview("Settings — Health Check") {
+        let manager = BuildManager(previewGames: [])
+        manager.preflightChecks = [
+            PreflightCheckItem(
+                id: "nxnative-repo", title: "NXNative Repository", status: .passed,
+                detail: "Found scripts/build_ipa_from_nsp.py & dm/games/settings.tsv", isRequired: true
+            ),
+            PreflightCheckItem(
+                id: "prod-keys", title: "Switch 1 Keys (prod.keys)", status: .warning,
+                detail: "Not found (Switch 2 builds work without it)", isRequired: false
+            ),
+        ]
+        return HealthCheckSettingsTab(manager: manager)
+            .frame(width: 600, height: 420)
+    }
+#endif

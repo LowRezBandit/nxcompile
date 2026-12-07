@@ -1,17 +1,20 @@
+import AppKit
 import SwiftUI
 
 struct PreflightDiagnosticsView: View {
     @Bindable var manager: BuildManager
+    @State private var pendingRepairActions: [PreflightRepairAction] = []
+    @State private var showRepairConfirmation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignSpacing.sm) {
-            HStack {
+            HStack(spacing: DesignSpacing.sm) {
                 Text("Environment Health Check")
                     .font(.callout.weight(.medium))
 
                 Spacer()
 
-                if manager.isRunningPreflight {
+                if manager.isRunningPreflight || manager.isRepairingEnvironment {
                     ProgressView()
                         .controlSize(.small)
                 } else if let summary = summaryStatus {
@@ -33,14 +36,35 @@ struct PreflightDiagnosticsView: View {
                     .accessibilityElement(children: .combine)
                 }
 
-                Button("Re-check") {
-                    manager.runPreflightChecks()
+                if manager.isRepairingEnvironment {
+                    Button("Cancel", role: .destructive) {
+                        manager.cancelPreflightRepair()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Cancel running environment repair")
+                    .accessibilityLabel("Cancel environment repair")
+                } else {
+                    if !manager.automatedRepairActions.isEmpty {
+                        Button("Repair All") {
+                            requestRepair(manager.automatedRepairActions)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(manager.isRunningPreflight)
+                        .help("Run all automated environment repairs")
+                        .accessibilityLabel("Repair all environment issues")
+                    }
+
+                    Button("Re-check") {
+                        manager.runPreflightChecks()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(manager.isRunningPreflight)
+                    .help("Re-run environment diagnostics")
+                    .accessibilityLabel("Re-run environment health checks")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(manager.isRunningPreflight)
-                .help("Re-run environment diagnostics")
-                .accessibilityLabel("Re-run environment health checks")
             }
 
             if manager.preflightChecks.isEmpty {
@@ -85,13 +109,125 @@ struct PreflightDiagnosticsView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                                     .truncationMode(.middle)
+                                    .textSelection(.enabled)
+                            }
+
+                            Spacer(minLength: DesignSpacing.sm)
+
+                            if item.status != .passed, let action = item.repairAction {
+                                Button(action.buttonTitle) {
+                                    requestRepair([action])
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(manager.isRepairingEnvironment)
+                                .help(action.commandSummary)
+                                .accessibilityLabel("\(action.buttonTitle) for \(item.title)")
                             }
                         }
-                        .accessibilityElement(children: .combine)
+                        .accessibilityElement(children: .contain)
+                    }
+                }
+            }
+
+            if manager.isRepairingEnvironment || !manager.repairLogs.isEmpty {
+                repairLogSection
+            }
+        }
+        .confirmationDialog(
+            "Run Environment Repair?",
+            isPresented: $showRepairConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Run Repair") {
+                let actions = pendingRepairActions
+                pendingRepairActions = []
+                manager.performPreflightRepair(actions)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRepairActions = []
+            }
+        } message: {
+            Text(pendingRepairMessage)
+        }
+    }
+
+    private var repairLogSection: some View {
+        VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+            Divider()
+
+            HStack(spacing: DesignSpacing.sm) {
+                if manager.isRepairingEnvironment {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Running repair…")
+                        .font(.caption.weight(.medium))
+                } else if let summary = manager.repairSummary {
+                    Image(systemName: manager.repairSucceeded == true ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .foregroundStyle(manager.repairSucceeded == true ? .green : .red)
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                    Text(summary)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(2)
+                }
+
+                Spacer()
+
+                if !manager.isRepairingEnvironment, !manager.repairLogs.isEmpty {
+                    Button("Clear") {
+                        manager.clearPreflightRepairLog()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .help("Clear repair output")
+                    .accessibilityLabel("Clear repair output")
+                }
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(manager.repairLogs.enumerated()), id: \.offset) { idx, line in
+                            Text(line)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(line.hasPrefix("$ ") ? Color.accentColor : .primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                                .id(idx)
+                        }
+                    }
+                    .padding(DesignSpacing.sm)
+                }
+                .frame(minHeight: 72, maxHeight: 140)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .onChange(of: manager.repairLogs.count) { _, count in
+                    if count > 0 {
+                        proxy.scrollTo(count - 1, anchor: .bottom)
                     }
                 }
             }
         }
+    }
+
+    private var pendingRepairMessage: String {
+        let commands = pendingRepairActions
+            .filter(\.isAutomated)
+            .map(\.commandSummary)
+            .joined(separator: "\n")
+        return "The following command(s) will be executed:\n\n\(commands)"
+    }
+
+    private func requestRepair(_ actions: [PreflightRepairAction]) {
+        let automated = actions.filter(\.isAutomated)
+        if automated.isEmpty {
+            if case let .openURL(url, _)? = actions.first {
+                NSWorkspace.shared.open(url)
+            }
+            return
+        }
+        pendingRepairActions = automated
+        showRepairConfirmation = true
     }
 
     private var summaryStatus: (label: String, iconName: String, color: Color)? {
@@ -118,16 +254,24 @@ struct PreflightDiagnosticsView: View {
 }
 
 #if DEBUG
-    #Preview("Preflight — Mixed Results") {
+    #Preview("Preflight — Mixed Results & Repair") {
         let manager = BuildManager(previewGames: [])
         manager.preflightChecks = [
-            PreflightCheckItem(id: "repo", title: "NXNative Repository", status: .passed, detail: "Found scripts/build_ipa_from_nsp.py", isRequired: true),
-            PreflightCheckItem(id: "keys", title: "Switch 1 Keys (prod.keys)", status: .warning, detail: "Not found (Switch 2 builds work without it)", isRequired: false),
-            PreflightCheckItem(id: "python", title: "Python 3", status: .failed, detail: "Neither .venv/bin/python3 nor python3 on PATH was found", isRequired: true),
+            PreflightCheckItem(id: "nxnative-repo", title: "NXNative Repository", status: .passed, detail: "Found scripts/build_ipa_from_nsp.py & dm/games/settings.tsv", isRequired: true),
+            PreflightCheckItem(id: "metal", title: "Metal Toolchain", status: .failed, detail: "Metal compiler component not installed", isRequired: true, repairAction: .downloadMetalToolchain),
+            PreflightCheckItem(id: "prod-keys", title: "Switch 1 Keys (prod.keys)", status: .warning, detail: "Not found (Switch 2 builds work without it)", isRequired: false),
+            PreflightCheckItem(id: "pypkgs", title: "Python Packages", status: .failed, detail: "Missing: capstone>=5,<6, nsz", isRequired: true, repairAction: .pipInstall(pythonPath: "/opt/homebrew/bin/python3", packages: ["capstone>=5,<6", "nsz"], breakSystemPackages: true)),
         ]
+        manager.repairLogs = [
+            "$ /opt/homebrew/bin/python3 -m pip install --break-system-packages capstone>=5,<6 nsz",
+            "Collecting capstone<6,>=5",
+            "Successfully installed capstone-5.0.3 nsz-4.6.1",
+        ]
+        manager.repairSucceeded = true
+        manager.repairSummary = "Environment repair finished."
         return PreflightDiagnosticsView(manager: manager)
             .padding()
-            .frame(width: 520)
+            .frame(width: 560)
     }
 
     #Preview("Preflight — Dark") {

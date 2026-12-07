@@ -16,9 +16,16 @@ final class BuildManager {
             if let selectedGameID {
                 UserDefaults.standard.set(selectedGameID, forKey: DefaultsKey.lastSelectedGameID)
                 inspectedLogGameID = selectedGameID
+                if !highlightedGameIDs.contains(selectedGameID) {
+                    highlightedGameIDs = [selectedGameID]
+                }
+            } else if !highlightedGameIDs.isEmpty {
+                highlightedGameIDs = []
             }
         }
     }
+
+    var highlightedGameIDs: Set<String> = []
 
     var isBuilding: Bool = false
     var queueItems: [BuildQueueItem] = [] {
@@ -37,14 +44,28 @@ final class BuildManager {
     var queueStartDate: Date?
     var currentStepProgress: Double = 0
     var currentStepLabel: String = ""
+    var currentBuildETASeconds: Double?
+    var currentStageTotal: Int = 0
     var completedCount: Int = 0
     var totalCount: Int = 0
     var autoScroll: Bool = true
     var globalLog: String = ""
     var logRevision: Int = 0
+    struct QueueToastMessage: Equatable, Identifiable {
+        let id = UUID()
+        let message: String
+    }
+
+    var queueToast: QueueToastMessage?
+    private var toastDismissTask: Task<Void, Never>?
     var preflightChecks: [PreflightCheckItem] = []
     var isRunningPreflight: Bool = false
     var lastPreflightCheckDate: Date?
+    var isRepairingEnvironment: Bool = false
+    var repairLogs: [String] = []
+    var repairSummary: String?
+    var repairSucceeded: Bool?
+    private let repairRunner = PreflightRepairRunner()
     var repoStatus: NXNativeRepoStatus?
     var isPullingRepoUpdates: Bool = false
     var repoUpdateMessage: String?
@@ -62,6 +83,7 @@ final class BuildManager {
     static let defaultExtraPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin"
     static let defaultNXNativeRepoPath = ""
     static let defaultProdKeysPath = ""
+    static let defaultMacSignIdentity = ""
 
     private enum DefaultsKey {
         static let outputMode = "outputMode"
@@ -70,6 +92,7 @@ final class BuildManager {
         static let extraPath = "extraPath"
         static let nxnativeRepoPath = "nxnativeRepoPath"
         static let prodKeysPath = "prodKeysPath"
+        static let macSignIdentity = "macSignIdentity"
         static let titleIDOverrides = "titleIDOverrides"
         static let appNameOverrides = "appNameOverrides"
         static let checkedGameIDs = "checkedGameIDs"
@@ -122,6 +145,12 @@ final class BuildManager {
         }
     }
 
+    var macSignIdentity: String {
+        didSet {
+            UserDefaults.standard.set(macSignIdentity, forKey: DefaultsKey.macSignIdentity)
+        }
+    }
+
     var titleIDOverrides: [String: String] {
         didSet {
             UserDefaults.standard.set(titleIDOverrides, forKey: DefaultsKey.titleIDOverrides)
@@ -160,6 +189,7 @@ final class BuildManager {
     private var stopRequested = false
     private var cancelCurrentRequested = false
     private var lineBuffer = ""
+    private var logLineBuffer = ""
     private var metadataCache: [String: CachedPackageMetadata] = [:]
     private var loadGamesTask: Task<Void, Never>?
     private var metadataScanTask: Task<Void, Never>?
@@ -216,8 +246,24 @@ final class BuildManager {
         }
         sourcesPath = defaults.string(forKey: DefaultsKey.sourcesPath) ?? Self.defaultSourcesPath
         extraPath = defaults.string(forKey: DefaultsKey.extraPath) ?? Self.defaultExtraPath
-        nxnativeRepoPath = defaults.string(forKey: DefaultsKey.nxnativeRepoPath) ?? Self.defaultNXNativeRepoPath
-        prodKeysPath = defaults.string(forKey: DefaultsKey.prodKeysPath) ?? Self.defaultProdKeysPath
+        let savedRepo = defaults.string(forKey: DefaultsKey.nxnativeRepoPath)
+        let resolvedRepo = PreflightChecker.autoDetectRepoRoot(savedPath: savedRepo)?.path
+            ?? savedRepo
+            ?? Self.defaultNXNativeRepoPath
+        nxnativeRepoPath = resolvedRepo
+        if savedRepo?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true, !resolvedRepo.isEmpty {
+            defaults.set(resolvedRepo, forKey: DefaultsKey.nxnativeRepoPath)
+        }
+
+        let savedKeys = defaults.string(forKey: DefaultsKey.prodKeysPath)
+        let resolvedKeys = PreflightChecker.autoDetectProdKeys(savedPath: savedKeys)
+            ?? savedKeys
+            ?? Self.defaultProdKeysPath
+        prodKeysPath = resolvedKeys
+        if savedKeys?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true, !resolvedKeys.isEmpty {
+            defaults.set(resolvedKeys, forKey: DefaultsKey.prodKeysPath)
+        }
+        macSignIdentity = defaults.string(forKey: DefaultsKey.macSignIdentity) ?? Self.defaultMacSignIdentity
         titleIDOverrides = (defaults.dictionary(forKey: DefaultsKey.titleIDOverrides) as? [String: String]) ?? [:]
         appNameOverrides = (defaults.dictionary(forKey: DefaultsKey.appNameOverrides) as? [String: String]) ?? [:]
         selectedGameID = defaults.string(forKey: DefaultsKey.lastSelectedGameID)
@@ -246,6 +292,7 @@ final class BuildManager {
             extraPath = Self.defaultExtraPath
             nxnativeRepoPath = Self.defaultNXNativeRepoPath
             prodKeysPath = Self.defaultProdKeysPath
+            macSignIdentity = Self.defaultMacSignIdentity
             titleIDOverrides = [:]
             appNameOverrides = [:]
             games = previewGames
@@ -383,6 +430,7 @@ final class BuildManager {
         extraPath = Self.defaultExtraPath
         nxnativeRepoPath = Self.defaultNXNativeRepoPath
         prodKeysPath = Self.defaultProdKeysPath
+        macSignIdentity = Self.defaultMacSignIdentity
         runPreflightChecks()
         refreshNXNativeRepoStatus()
     }
@@ -403,6 +451,69 @@ final class BuildManager {
             preflightChecks = checks
             lastPreflightCheckDate = Date()
             isRunningPreflight = false
+        }
+    }
+
+    var automatedRepairActions: [PreflightRepairAction] {
+        preflightChecks.compactMap { item in
+            guard item.status != .passed, let action = item.repairAction, action.isAutomated else {
+                return nil
+            }
+            return action
+        }
+    }
+
+    func performPreflightRepair(_ actions: [PreflightRepairAction]) {
+        guard !isRepairingEnvironment else { return }
+        let automated = actions.filter(\.isAutomated)
+        if automated.isEmpty {
+            if case let .openURL(url, _)? = actions.first {
+                NSWorkspace.shared.open(url)
+            }
+            return
+        }
+
+        isRepairingEnvironment = true
+        repairLogs = []
+        repairSummary = nil
+        repairSucceeded = nil
+        let extra = extraPath
+
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await repairRunner.run(actions: automated, extraPath: extra) { [weak self] line in
+                Task { @MainActor in
+                    self?.appendRepairLog(line)
+                }
+            }
+            isRepairingEnvironment = false
+            repairSucceeded = result.succeeded
+            repairSummary = result.summary
+            runPreflightChecks()
+        }
+    }
+
+    func repairAllPreflightIssues() {
+        performPreflightRepair(automatedRepairActions)
+    }
+
+    func cancelPreflightRepair() {
+        guard isRepairingEnvironment else { return }
+        appendRepairLog("Cancelling repair…")
+        repairRunner.cancel()
+    }
+
+    func clearPreflightRepairLog() {
+        guard !isRepairingEnvironment else { return }
+        repairLogs = []
+        repairSummary = nil
+        repairSucceeded = nil
+    }
+
+    private func appendRepairLog(_ line: String) {
+        repairLogs.append(line)
+        if repairLogs.count > 1000 {
+            repairLogs.removeFirst(repairLogs.count - 1000)
         }
     }
 
@@ -855,6 +966,20 @@ final class BuildManager {
         }
     }
 
+    func setChecked(_ checked: Bool, for ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        for index in games.indices where ids.contains(games[index].id) {
+            games[index].isSelected = checked
+        }
+        saveCheckedGames()
+    }
+
+    @discardableResult
+    func enqueueHighlighted(_ ids: Set<String>, startIfIdle: Bool = true) -> [String] {
+        let orderedIDs = games.map(\.id).filter { ids.contains($0) }
+        return enqueueGames(ids: orderedIDs, clearCheckboxes: false, startIfIdle: startIfIdle)
+    }
+
     func buildSelected(matching ids: Set<String>? = nil, startIfIdle: Bool = true) {
         let selectedIDs = games.filter { game in
             guard game.isSelected else { return false }
@@ -979,10 +1104,39 @@ final class BuildManager {
 
         totalCount = queueItems.count
 
+        if !addedIDs.isEmpty {
+            showQueueToast(addedIDs: addedIDs)
+        }
+
         if startIfIdle, !isBuilding, queueItems.contains(where: { $0.status == .queued }) {
             startQueueLoop()
         }
         return addedIDs
+    }
+
+    func dismissQueueToast() {
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
+        queueToast = nil
+    }
+
+    private func showQueueToast(addedIDs: [String]) {
+        let message = if addedIDs.count == 1,
+                         let id = addedIDs.first,
+                         let gameName = games.first(where: { $0.id == id })?.name
+        {
+            "Added \"\(gameName)\" to build queue"
+        } else {
+            "Added \(addedIDs.count) games to build queue"
+        }
+
+        queueToast = QueueToastMessage(message: message)
+        toastDismissTask?.cancel()
+        toastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.queueToast = nil
+        }
     }
 
     func toggleQueue(_ id: String) {
@@ -1468,7 +1622,10 @@ final class BuildManager {
                 currentBuildName = games[idx].name
                 currentStepProgress = 0
                 currentStepLabel = ""
+                currentBuildETASeconds = nil
+                currentStageTotal = 0
                 lineBuffer = ""
+                logLineBuffer = ""
                 let gameStart = Date()
                 currentBuildStartDate = gameStart
                 games[idx].status = .building
@@ -1478,6 +1635,7 @@ final class BuildManager {
                 queueItems[nextQueueIdx].stepLabel = ""
                 queueItems[nextQueueIdx].startDate = gameStart
                 queueItems[nextQueueIdx].duration = nil
+                queueItems[nextQueueIdx].etaSeconds = nil
 
                 let header = "=== [#\(nextQueueIdx + 1)] Building \(games[idx].name) ===\n"
                 appendLog(header, for: id)
@@ -1533,7 +1691,10 @@ final class BuildManager {
             queueStartDate = nil
             currentStepProgress = 0
             currentStepLabel = ""
+            currentBuildETASeconds = nil
+            currentStageTotal = 0
             lineBuffer = ""
+            logLineBuffer = ""
             activeProcess = nil
 
             if !wasStopped {
@@ -1605,14 +1766,131 @@ final class BuildManager {
         }
     }
 
-    private func appendLog(_ text: String, for id: String) {
-        let logText = stripNonSGRANSI(text)
-        appendBounded(logText, to: &globalLog)
-        if let idx = games.firstIndex(where: { $0.id == id }) {
-            appendBounded(logText, to: &games[idx].log)
+    func appendLog(_ text: String, for id: String) {
+        logLineBuffer.append(text)
+        let lines = logLineBuffer.components(separatedBy: .newlines)
+        guard lines.count > 1 else { return }
+        logLineBuffer = lines.last ?? ""
+
+        var displayChunk = ""
+        var plainFallbackChunk = ""
+
+        for rawLine in lines.dropLast() {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty,
+               trimmed.hasPrefix("{"),
+               let event = BuildProgressEvent.parse(line: trimmed)
+            {
+                applyProgressEvent(event)
+                if let formatted = formattedLogLine(for: event) {
+                    displayChunk.append(formatted)
+                    displayChunk.append("\n")
+                }
+            } else {
+                let cleaned = stripNonSGRANSI(rawLine)
+                displayChunk.append(cleaned)
+                displayChunk.append("\n")
+                plainFallbackChunk.append(stripANSI(rawLine))
+                plainFallbackChunk.append("\n")
+            }
         }
-        logRevision &+= 1
-        parseProgress(from: stripANSI(text))
+
+        if !displayChunk.isEmpty {
+            appendBounded(displayChunk, to: &globalLog)
+            if let idx = games.firstIndex(where: { $0.id == id }) {
+                appendBounded(displayChunk, to: &games[idx].log)
+            }
+            logRevision &+= 1
+        }
+        if !plainFallbackChunk.isEmpty {
+            parseProgress(from: plainFallbackChunk)
+        }
+    }
+
+    func applyProgressEvent(_ event: BuildProgressEvent) {
+        switch event {
+        case let .stage(k, n, name, step):
+            if n > 0 {
+                currentStageTotal = n
+            }
+            let total = max(currentStageTotal, max(n, 1))
+            let baseProgress = min(max(Double(max(k - 1, 0)) / Double(total), 0.0), 1.0)
+            let label = formatStageStepLabel(k: k, n: currentStageTotal, name: name, step: step)
+            updateActiveProgress(progress: baseProgress, label: label, etaSeconds: nil)
+
+        case let .step(k, name, step):
+            let label = formatStageStepLabel(k: k, n: currentStageTotal, name: name, step: step)
+            updateActiveProgress(progress: currentStepProgress, label: label, etaSeconds: nil)
+
+        case let .progress(k, name, step, done, total, _, _, note, fraction, etaSeconds):
+            let stageFraction: Double = if let fraction {
+                min(max(fraction, 0.0), 1.0)
+            } else if total > 0 {
+                min(max(done / total, 0.0), 1.0)
+            } else {
+                0.0
+            }
+            let overallProgress: Double = if currentStageTotal > 0, k > 0 {
+                min(max((Double(k - 1) + stageFraction) / Double(currentStageTotal), 0.0), 1.0)
+            } else {
+                stageFraction
+            }
+            let detail = note.isEmpty ? step : "\(step) (\(note))"
+            let label = formatStageStepLabel(k: k, n: currentStageTotal, name: name, step: detail)
+            updateActiveProgress(progress: overallProgress, label: label, etaSeconds: etaSeconds)
+
+        case let .stageEnd(k, name, _, _, _, _):
+            if currentStageTotal > 0, k > 0 {
+                let completedProgress = min(max(Double(k) / Double(currentStageTotal), 0.0), 1.0)
+                let label = formatStageStepLabel(k: k, n: currentStageTotal, name: name, step: "")
+                updateActiveProgress(progress: completedProgress, label: label, etaSeconds: nil)
+            }
+
+        case .shadersStale, .game, .say, .unknown:
+            break
+        }
+    }
+
+    private func updateActiveProgress(progress: Double, label: String, etaSeconds: Double?) {
+        currentStepProgress = progress
+        if !label.isEmpty {
+            currentStepLabel = label
+        }
+        currentBuildETASeconds = etaSeconds
+
+        if let activeIdx = queueItems.firstIndex(where: { $0.status == .building }) {
+            queueItems[activeIdx].progress = progress
+            if !label.isEmpty {
+                queueItems[activeIdx].stepLabel = label
+            }
+            queueItems[activeIdx].etaSeconds = etaSeconds
+        }
+    }
+
+    private func formatStageStepLabel(k: Int, n: Int, name: String, step: String) -> String {
+        let prefix = (k > 0 && n > 0) ? "[\(k)/\(n)] " : ""
+        let core = !step.isEmpty ? step : name
+        return "\(prefix)\(core)".trimmingCharacters(in: .whitespaces)
+    }
+
+    private func formattedLogLine(for event: BuildProgressEvent) -> String? {
+        switch event {
+        case let .stage(k, n, name, step):
+            let prefix = (k > 0 && n > 0) ? "[\(k)/\(n)] " : ""
+            return step.isEmpty ? "\(prefix)\(name)" : "\(prefix)\(name) — \(step)"
+        case let .stageEnd(k, name, ok, warn, summary, elapsedSeconds):
+            let icon = ok ? (warn ? "⚠" : "✓") : "✗"
+            let elapsed = formatDuration(elapsedSeconds)
+            return summary.isEmpty
+                ? "\(icon) [\(k)] \(name) (\(elapsed))"
+                : "\(icon) [\(k)] \(name): \(summary) (\(elapsed))"
+        case let .shadersStale(reason, oldValue, newValue, count):
+            return "Rebuilding \(count) shader libraries (\(reason): \(oldValue) → \(newValue))"
+        case let .say(message, _):
+            return message.isEmpty ? nil : message
+        case .step, .progress, .game, .unknown:
+            return nil
+        }
     }
 
     func parseProgress(from chunk: String) {
@@ -1682,6 +1960,47 @@ final class BuildManager {
         }.value
     }
 
+    /// Builds CLI arguments passed to `scripts/build_ipa_from_nsp.py` for the given game.
+    func buildScriptArguments(for game: GameEntry) -> [String] {
+        var args: [String] = [
+            "scripts/build_ipa_from_nsp.py",
+            game.folderURL.path,
+        ]
+
+        if !effectiveIsSwitch2(for: game) {
+            let keys = prodKeysPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !keys.isEmpty {
+                args.append("-k")
+                args.append(keys)
+            }
+        }
+
+        args.append("--platform")
+        args.append("mac-app")
+        args.append("--progress")
+        args.append("json")
+        args.append("--app-name")
+        args.append(effectiveAppName(for: game))
+
+        if let iconURL = game.iconURL {
+            let buildIconURL = GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
+            args.append("--icon")
+            args.append(buildIconURL.path)
+        }
+        if let titleID = effectiveTitleID(for: game) {
+            args.append("--title-id")
+            args.append(titleID)
+        }
+
+        let signIdentity = macSignIdentity.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !signIdentity.isEmpty {
+            args.append("--mac-sign")
+            args.append(signIdentity)
+        }
+
+        return args
+    }
+
     func runBuild(for game: GameEntry) async -> Int32 {
         let gameID = game.id
         let executableURL: URL
@@ -1701,39 +2020,21 @@ final class BuildManager {
             let venvPython = venvDir.appendingPathComponent("bin/python3")
 
             var args: [String] = []
-            if FileManager.default.fileExists(atPath: venvPython.path) {
-                executableURL = venvPython
-                extraEnv["VIRTUAL_ENV"] = venvDir.path
+            if let resolvedPython = PreflightChecker.autoDetectPython(
+                repoURL: repoURL,
+                repoExists: FileManager.default.fileExists(atPath: repoURL.path),
+                extraPath: extraPath
+            ) {
+                executableURL = URL(fileURLWithPath: resolvedPython)
+                if resolvedPython == venvPython.path {
+                    extraEnv["VIRTUAL_ENV"] = venvDir.path
+                }
             } else {
                 executableURL = URL(fileURLWithPath: "/usr/bin/env")
                 args.append("python3")
             }
 
-            args.append("scripts/build_ipa_from_nsp.py")
-            args.append(game.folderURL.path)
-
-            if !effectiveIsSwitch2(for: game) {
-                let keys = prodKeysPath.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !keys.isEmpty {
-                    args.append("-k")
-                    args.append(keys)
-                }
-            }
-
-            args.append("--platform")
-            args.append("mac-app")
-            args.append("--app-name")
-            args.append(effectiveAppName(for: game))
-
-            if let iconURL = game.iconURL {
-                let buildIconURL = GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
-                args.append("--icon")
-                args.append(buildIconURL.path)
-            }
-            if let titleID = effectiveTitleID(for: game) {
-                args.append("--title-id")
-                args.append(titleID)
-            }
+            args.append(contentsOf: buildScriptArguments(for: game))
 
             arguments = args
             workingDirectory = repoURL

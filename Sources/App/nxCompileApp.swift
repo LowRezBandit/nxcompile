@@ -28,5 +28,6 @@ struct nxCompileApp: App {
         Settings {
             SettingsView(manager: manager)
         }
+        .windowResizability(.contentMinSize)
     }
 }

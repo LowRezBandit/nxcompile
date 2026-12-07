@@ -234,7 +234,9 @@ private struct BuildQueueRow: View {
 
                         if item.status == .building, let start = item.startDate {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
-                                Text(manager.formatDuration(context.date.timeIntervalSince(start)))
+                                let elapsed = manager.formatDuration(context.date.timeIntervalSince(start))
+                                let etaText = item.etaSeconds.map { " · ETA \(manager.formatDuration($0))" } ?? ""
+                                Text("\(elapsed)\(etaText)")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .fixedSize()

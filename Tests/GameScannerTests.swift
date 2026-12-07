@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 @testable import nxCompile
 import Testing
+import UniformTypeIdentifiers
 
 @Suite("GameScanner Package Parsing")
 struct GameScannerParsingTests {
@@ -314,9 +315,11 @@ struct IconDiscoveryTests {
             .appendingPathComponent("nxnative-preflight-test-\(UUID().uuidString)", isDirectory: true)
         let repoDir = root.appendingPathComponent("nxnative", isDirectory: true)
         let scriptsDir = repoDir.appendingPathComponent("scripts", isDirectory: true)
+        let dmGamesDir = repoDir.appendingPathComponent("dm/games", isDirectory: true)
         let venvBinDir = repoDir.appendingPathComponent(".venv/bin", isDirectory: true)
         let sourcesDir = root.appendingPathComponent("sources", isDirectory: true)
         try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dmGamesDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: venvBinDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: sourcesDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -324,8 +327,10 @@ struct IconDiscoveryTests {
         #expect(PreflightChecker.needsOnboarding(sourcesPath: sourcesDir.path, nxnativeRepoPath: repoDir.path) == true)
 
         try "#!/usr/bin/env python3\n".write(to: scriptsDir.appendingPathComponent("build_ipa_from_nsp.py"), atomically: true, encoding: .utf8)
+        try "title_id\tname\n".write(to: dmGamesDir.appendingPathComponent("settings.tsv"), atomically: true, encoding: .utf8)
         let venvPython = venvBinDir.appendingPathComponent("python3")
-        try "#!/bin/sh\nexit 0\n".write(to: venvPython, atomically: true, encoding: .utf8)
+        let mockProbe = #"printf '{"version":[3,13,2],"arch":"arm64","ext_managed":false,"missing":[]}\n'"#
+        try "#!/bin/sh\n\(mockProbe)\n".write(to: venvPython, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: venvPython.path)
 
         #expect(PreflightChecker.needsOnboarding(sourcesPath: sourcesDir.path, nxnativeRepoPath: repoDir.path) == false)
@@ -340,6 +345,7 @@ struct IconDiscoveryTests {
         #expect(byID["nxnative-repo"]?.status == .passed)
         #expect(byID["sources-folder"]?.status == .passed)
         #expect(byID["python"]?.status == .passed)
+        #expect(byID["pypkgs"]?.status == .passed)
         #expect(byID["prod-keys"]?.status == .warning)
         #expect(byID["nx-extract"]?.status == .warning)
     }
@@ -390,5 +396,51 @@ struct IconDiscoveryTests {
 
         try BuildManager.removeWorkFolder(keyFile)
         #expect(!fm.fileExists(atPath: keyFile.path))
+    }
+
+    @Test("scanGames matches built .app by DMTitleID when bundle name differs from source folder")
+    func scanGamesMatchesBuiltAppByDMTitleID() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("nxcompile-tid-match-\(UUID().uuidString)", isDirectory: true)
+        let sources = root.appendingPathComponent("sources", isDirectory: true)
+        let gameFolder = sources.appendingPathComponent("Some Game Folder", isDirectory: true)
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let appContents = appsDir.appendingPathComponent("Custom Renamed App.app/Contents", isDirectory: true)
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: appContents, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data([0x00]).write(to: gameFolder.appendingPathComponent("Some Game [01001B300B9BE000][v0].nsp"))
+        let plist: [String: Any] = [
+            "CFBundleDisplayName": "Custom Renamed App",
+            "CFBundleShortVersionString": "1.2.0",
+            "DMTitleID": "01001b300b9be000",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: appContents.appendingPathComponent("Info.plist"))
+
+        let games = GameScanner.scanGames(
+            sourcesURL: sources,
+            gamesRootURL: appsDir,
+            flatOutputLayout: true,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+
+        let entry = try #require(games.first)
+        #expect(entry.detectedTitleID == "01001B300B9BE000")
+        #expect(entry.buildInfo.count == 1)
+        #expect(entry.buildInfo.first?.version == "1.2.0")
+        #expect(entry.builtAppURLs.count == 1)
+    }
+
+    @Test("supportedIconExtensions includes avif and UTType resolves it")
+    func avifIconSupport() {
+        #expect(GameScanner.supportedIconExtensions.contains("avif"))
+        let avifType = UTType(filenameExtension: "avif")
+        #expect(avifType != nil)
     }
 }

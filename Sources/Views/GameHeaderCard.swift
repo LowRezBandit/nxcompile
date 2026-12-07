@@ -568,15 +568,19 @@ struct GameHeaderCard: View {
     private func actionButtonsRow(builtApps: [URL], workFolders: [URL]) -> some View {
         HStack(spacing: 6) {
             if game.status == .building {
-                Button {
-                    manager.cancelQueueItem(id: game.id)
-                } label: {
-                    Label("Cancel Build", systemImage: "stop.fill")
+                HStack(spacing: DesignSpacing.xs) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Building…")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
-                .tint(.red)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .help("Cancel the active build for \(manager.effectiveAppName(for: game))")
+                .padding(.horizontal, DesignSpacing.sm)
+                .padding(.vertical, DesignSpacing.xs)
+                .background(Color.secondary.opacity(0.12), in: Capsule())
+                .help("Build in progress (cancel from the Build Queue)")
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Build in progress")
             } else if manager.isBuilding, game.status == .queued {
                 Button {
                     manager.buildSingle(game.id)

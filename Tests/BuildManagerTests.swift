@@ -24,6 +24,83 @@ struct BuildManagerLogTests {
         manager.parseProgress(from: "✓ [2/4] Extracting assets\n")
         #expect(abs(manager.currentStepProgress - 0.5) < 0.0001)
     }
+
+    @Test("BuildProgressEvent.parse handles all NDJSON event types and rejects non-JSON lines")
+    func parseBuildProgressEvents() throws {
+        #expect(BuildProgressEvent.parse(line: "") == nil)
+        #expect(BuildProgressEvent.parse(line: "plain log line") == nil)
+        #expect(BuildProgressEvent.parse(line: "{not json}") == nil)
+
+        let stage = try #require(BuildProgressEvent.parse(
+            line: #"{"ev":"stage","t":1.0,"k":2,"n":5,"name":"Extract","step":"Unpack NSP"}"#
+        ))
+        #expect(stage == .stage(k: 2, n: 5, name: "Extract", step: "Unpack NSP"))
+
+        let progress = try #require(BuildProgressEvent.parse(
+            line: #"{"ev":"progress","k":2,"name":"Extract","step":"Copying","done":50,"total":100,"unit":"MB","est":true,"note":"fast","frac":0.5,"eta":12.5}"#
+        ))
+        #expect(progress == .progress(
+            k: 2,
+            name: "Extract",
+            step: "Copying",
+            done: 50,
+            total: 100,
+            unit: "MB",
+            estimated: true,
+            note: "fast",
+            fraction: 0.5,
+            etaSeconds: 12.5
+        ))
+
+        let stageEnd = try #require(BuildProgressEvent.parse(
+            line: #"{"ev":"stage_end","k":2,"name":"Extract","ok":true,"warn":false,"summary":"Done","elapsed":4.2}"#
+        ))
+        #expect(stageEnd == .stageEnd(k: 2, name: "Extract", ok: true, warn: false, summary: "Done", elapsedSeconds: 4.2))
+
+        let stale = try #require(BuildProgressEvent.parse(
+            line: #"{"ev":"shaders_stale","reason":"compiler","old":"1","new":"2","count":14}"#
+        ))
+        #expect(stale == .shadersStale(reason: "compiler", oldValue: "1", newValue: "2", count: 14))
+
+        let say = try #require(BuildProgressEvent.parse(
+            line: #"{"ev":"say","msg":"[RED] Missing prod.keys"}"#
+        ))
+        #expect(say == .say(message: "[RED] Missing prod.keys", isError: true))
+    }
+
+    @Test("appendLog processes NDJSON progress events without leaking raw JSON into globalLog")
+    @MainActor
+    func appendLogProcessesNDJSONAndPlainLines() {
+        let folder = URL(fileURLWithPath: "/tmp/TestGame")
+        let game = GameEntry(
+            id: "g1",
+            name: "Test Game",
+            folderURL: folder,
+            sourcePackages: [],
+            hasSwitch2Source: true
+        )
+        let manager = BuildManager(
+            previewGames: [game],
+            previewQueue: [BuildQueueItem(id: "g1", gameName: "Test Game", status: .building)],
+            isBuilding: true
+        )
+
+        manager.appendLog(#"{"ev":"stage","k":1,"n":4,"name":"Prepare","step":"Init"}"# + "\n", for: "g1")
+        #expect(manager.currentStageTotal == 4)
+        #expect(manager.currentStepLabel == "[1/4] Init")
+
+        manager.appendLog(#"{"ev":"progress","k":1,"name":"Prepare","step":"Copy","done":1,"total":2,"frac":0.5,"eta":15.0}"# + "\n", for: "g1")
+        #expect(abs(manager.currentStepProgress - 0.125) < 0.0001)
+        #expect(manager.currentBuildETASeconds == 15.0)
+        #expect(manager.queueItems[0].etaSeconds == 15.0)
+
+        manager.appendLog(#"{"ev":"shaders_stale","reason":"sdk","old":"15","new":"16","count":3}"# + "\n", for: "g1")
+        manager.appendLog("Plain stderr output\n", for: "g1")
+
+        #expect(!manager.globalLog.contains(#""ev":"#))
+        #expect(manager.globalLog.contains("Rebuilding 3 shader libraries (sdk: 15 → 16)"))
+        #expect(manager.globalLog.contains("Plain stderr output"))
+    }
 }
 
 @Suite("BuildManager Queue")
@@ -53,6 +130,50 @@ struct BuildManagerQueueTests {
         let added2 = manager.enqueueGames(ids: ["g1", "g3"], clearCheckboxes: true, startIfIdle: false)
         #expect(added2 == ["g3"])
         #expect(manager.queueItems.map(\.id) == ["g1", "g2", "g3"])
+    }
+
+    @Test("enqueueGames sets queueToast for single and multi-game additions")
+    @MainActor
+    func enqueueSetsQueueToast() {
+        let manager = makeTestManager()
+        #expect(manager.queueToast == nil)
+
+        let addedTwo = manager.enqueueGames(ids: ["g1", "g2"], clearCheckboxes: false, startIfIdle: false)
+        #expect(addedTwo == ["g1", "g2"])
+        #expect(manager.queueToast?.message == "Added 2 games to build queue")
+
+        let addedOne = manager.enqueueGames(ids: ["g3"], clearCheckboxes: false, startIfIdle: false)
+        #expect(addedOne == ["g3"])
+        #expect(manager.queueToast?.message == #"Added "Game Three" to build queue"#)
+
+        manager.dismissQueueToast()
+        #expect(manager.queueToast == nil)
+
+        // Duplicate enqueue does not show a toast
+        let addedDuplicate = manager.enqueueGames(ids: ["g3"], clearCheckboxes: false, startIfIdle: false)
+        #expect(addedDuplicate.isEmpty)
+        #expect(manager.queueToast == nil)
+    }
+
+    @Test("setChecked and enqueueHighlighted operate on highlighted IDs without mutating other checkboxes")
+    @MainActor
+    func multiSelectionHelpers() {
+        let manager = makeTestManager()
+        manager.games[0].isSelected = true
+        manager.games[1].isSelected = false
+        manager.games[2].isSelected = false
+
+        manager.setChecked(true, for: ["g2", "g3"])
+        #expect(manager.games.map(\.isSelected) == [true, true, true])
+
+        manager.setChecked(false, for: ["g1", "g3"])
+        #expect(manager.games.map(\.isSelected) == [false, true, false])
+
+        // enqueueHighlighted queues in games order and leaves checkboxes untouched
+        let enqueued = manager.enqueueHighlighted(["g3", "g1"], startIfIdle: false)
+        #expect(enqueued == ["g1", "g3"])
+        #expect(manager.queueItems.map(\.id) == ["g1", "g3"])
+        #expect(manager.games.map(\.isSelected) == [false, true, false])
     }
 
     @Test("cancelQueueItem removes queued item and updates overall progress")
@@ -439,5 +560,31 @@ struct CustomBuildScriptTests {
         )
         #expect(fm.fileExists(atPath: expectedDest.path))
         #expect(!fm.fileExists(atPath: gameFolder.appendingPathComponent("CustomAppGame.app").path))
+    }
+
+    @Test("buildScriptArguments appends --mac-sign when macSignIdentity is set and omits it when blank")
+    @MainActor
+    func buildScriptArgumentsMacSign() {
+        let gameFolder = URL(fileURLWithPath: "/tmp/TestGame")
+        let game = GameEntry(
+            id: "TestGame",
+            name: "TestGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: true
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        manager.macSignIdentity = ""
+        #expect(!manager.buildScriptArguments(for: game).contains("--mac-sign"))
+
+        manager.macSignIdentity = "   "
+        #expect(!manager.buildScriptArguments(for: game).contains("--mac-sign"))
+
+        manager.macSignIdentity = "  nxnative-local  "
+        let args = manager.buildScriptArguments(for: game)
+        #expect(args.contains("--progress"))
+        #expect(args.contains("json"))
+        #expect(args.suffix(2) == ["--mac-sign", "nxnative-local"])
     }
 }

@@ -116,6 +116,41 @@ struct ContentView: View {
         .sheet(isPresented: $manager.showOnboardingSheet) {
             OnboardingSetupSheet(manager: manager)
         }
+        .overlay(alignment: .bottom) {
+            if let toast = manager.queueToast {
+                HStack(spacing: DesignSpacing.sm) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
+
+                    Text(toast.message)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+
+                    Button {
+                        manager.dismissQueueToast()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Dismiss notification")
+                    .accessibilityLabel("Dismiss queue notification")
+                }
+                .padding(.horizontal, DesignSpacing.md)
+                .padding(.vertical, DesignSpacing.sm)
+                .background(DesignSurface.panelChrome, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
+                )
+                .padding(.bottom, DesignSpacing.lg)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: manager.queueToast?.id)
     }
 }
 

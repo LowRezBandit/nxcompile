@@ -57,6 +57,7 @@ enum GameScanner {
         }
 
         var loaded: [GameEntry] = []
+        let appsByTitleID = builtAppsByTitleID(in: gamesRootURL)
 
         for url in contents.sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
             let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
@@ -75,7 +76,8 @@ enum GameScanner {
                 appNameOverrides: appNameOverrides,
                 previousByID: previousByID,
                 savedChecked: savedChecked,
-                useSavedChecked: useSavedChecked
+                useSavedChecked: useSavedChecked,
+                builtAppsByTitleID: appsByTitleID
             )
             loaded.append(contentsOf: entries)
         }
@@ -92,7 +94,8 @@ enum GameScanner {
         appNameOverrides: [String: String] = [:],
         previousByID: [String: ExistingGameState] = [:],
         savedChecked: Set<String> = [],
-        useSavedChecked: Bool = false
+        useSavedChecked: Bool = false,
+        builtAppsByTitleID: [String: [URL]] = [:]
     ) -> [GameEntry] {
         let folderName = folderURL.lastPathComponent
         let applicationTitleIDs = uniqueApplicationTitleIDs(
@@ -114,8 +117,9 @@ enum GameScanner {
                 )
                 let customAppName = appNameOverrides[gameID]?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let appName = (customAppName?.isEmpty == false ? customAppName : nil) ?? folderName
-                let buildInfo = readBuildInfo(for: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
-                let builtAppURLs = builtAppURLs(forAppNames: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
+                let exactApps = builtAppURLs(forAppNames: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
+                let matchedApps = exactApps.isEmpty ? (builtAppsByTitleID[titleID.uppercased()] ?? []) : exactApps
+                let buildInfo = matchedApps.compactMap { readBuildArtifactInfo(at: $0, fallbackAppName: appName)?.info }
                 let availableUpdate = availableUpdateVersion(for: buildInfo, sourcePackages: filteredPackages, folderURL: folderURL)
                 let iconInfo = findIcon(in: folderURL, titleID: titleID)
                 let hasSwitch2 = hasSwitch2Source(packages: filteredPackages, detectedTitleID: titleID)
@@ -135,7 +139,7 @@ enum GameScanner {
                     isSelected: isChecked,
                     status: existing?.status ?? .idle,
                     buildInfo: buildInfo,
-                    builtAppURLs: builtAppURLs,
+                    builtAppURLs: matchedApps,
                     workFolders: workFolders,
                     availableUpdateVersion: availableUpdate,
                     lastBuildDuration: existing?.lastBuildDuration,
@@ -144,11 +148,22 @@ enum GameScanner {
                 )
             }
         } else {
-            let detectedTitleID = applicationTitleIDs.first ?? detectBaseTitleID(from: sourcePackages)
+            var detectedTitleID = applicationTitleIDs.first ?? detectBaseTitleID(from: sourcePackages)
             let customAppName = appNameOverrides[folderName]?.trimmingCharacters(in: .whitespacesAndNewlines)
             let appName = (customAppName?.isEmpty == false ? customAppName : nil) ?? folderName
-            let buildInfo = readBuildInfo(for: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
-            let builtAppURLs = builtAppURLs(forAppNames: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
+            let exactApps = builtAppURLs(forAppNames: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
+            let matchedApps: [URL] = if !exactApps.isEmpty {
+                exactApps
+            } else if let tid = detectedTitleID?.uppercased() {
+                builtAppsByTitleID[tid] ?? []
+            } else {
+                []
+            }
+            let artifacts = matchedApps.compactMap { readBuildArtifactInfo(at: $0, fallbackAppName: appName) }
+            let buildInfo = artifacts.map(\.info)
+            if detectedTitleID == nil {
+                detectedTitleID = artifacts.compactMap(\.titleID).first
+            }
             let availableUpdate = availableUpdateVersion(for: buildInfo, sourcePackages: sourcePackages, folderURL: folderURL)
             let iconInfo = findIcon(in: folderURL, titleID: detectedTitleID)
             let hasSwitch2 = hasSwitch2Source(packages: sourcePackages, detectedTitleID: detectedTitleID)
@@ -168,7 +183,7 @@ enum GameScanner {
                 isSelected: isChecked,
                 status: existing?.status ?? .idle,
                 buildInfo: buildInfo,
-                builtAppURLs: builtAppURLs,
+                builtAppURLs: matchedApps,
                 workFolders: workFolders,
                 availableUpdateVersion: availableUpdate,
                 lastBuildDuration: existing?.lastBuildDuration,
@@ -591,45 +606,99 @@ enum GameScanner {
     }
 
     static func readBuildInfo(for appNames: [String], gamesRootURL: URL, flatOutputLayout: Bool = false) -> [BuildArtifactInfo] {
-        let fm = FileManager.default
-        var results: [BuildArtifactInfo] = []
-
-        for appName in appNames {
+        appNames.compactMap { appName in
             let appURL = builtAppURL(for: appName, gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
+            return readBuildArtifactInfo(at: appURL, fallbackAppName: appName)?.info
+        }
+    }
+
+    static func readBuildArtifactInfo(at appURL: URL, fallbackAppName: String? = nil) -> (info: BuildArtifactInfo, titleID: String?)? {
+        let fm = FileManager.default
+        let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
+        guard fm.fileExists(atPath: plistURL.path),
+              let data = try? Data(contentsOf: plistURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else {
+            return nil
+        }
+
+        let appName = (plist["CFBundleDisplayName"] as? String)
+            ?? (plist["CFBundleName"] as? String)
+            ?? fallbackAppName
+            ?? appURL.deletingPathExtension().lastPathComponent
+        let version = (plist["CFBundleShortVersionString"] as? String)
+            ?? (plist["CFBundleVersion"] as? String)
+            ?? "?"
+        let chain = plist["DMChain"] as? String
+        let commitVersion = (plist["DMCommit"] as? String) ?? "latest"
+        let bundleID = plist["CFBundleIdentifier"] as? String
+        let minSystemVersion = plist["LSMinimumSystemVersion"] as? String
+        let titleID = (plist["DMTitleID"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        let execName = (plist["CFBundleExecutable"] as? String) ?? "nxnative"
+        let execURL = appURL.appendingPathComponent("Contents/MacOS/\(execName)")
+        let dateURL = fm.fileExists(atPath: execURL.path) ? execURL : plistURL
+        let attrs = try? fm.attributesOfItem(atPath: dateURL.path)
+        let modDate = (attrs?[.modificationDate] as? Date) ?? Date.distantPast
+        let sizeBytes = directorySize(at: appURL)
+
+        let info = BuildArtifactInfo(
+            appName: appName,
+            version: version,
+            buildDate: modDate,
+            commit: commitVersion,
+            chain: chain,
+            sizeBytes: sizeBytes,
+            bundleIdentifier: bundleID,
+            minimumSystemVersion: minSystemVersion
+        )
+        return (info, titleID?.isEmpty == false ? titleID : nil)
+    }
+
+    static func builtAppsByTitleID(in gamesRootURL: URL) -> [String: [URL]] {
+        let fm = FileManager.default
+        guard let topLevel = try? fm.contentsOfDirectory(
+            at: gamesRootURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return [:]
+        }
+
+        var candidateApps: [URL] = []
+        for entry in topLevel {
+            if entry.pathExtension.lowercased() == "app" {
+                candidateApps.append(entry)
+            } else {
+                let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                guard isDir,
+                      let nested = try? fm.contentsOfDirectory(
+                          at: entry,
+                          includingPropertiesForKeys: nil,
+                          options: [.skipsHiddenFiles]
+                      )
+                else {
+                    continue
+                }
+                candidateApps.append(contentsOf: nested.filter { $0.pathExtension.lowercased() == "app" })
+            }
+        }
+
+        var grouped: [String: [URL]] = [:]
+        for appURL in candidateApps {
             let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
-            guard fm.fileExists(atPath: plistURL.path),
-                  let data = try? Data(contentsOf: plistURL),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            guard let data = try? Data(contentsOf: plistURL),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                  let rawTID = plist["DMTitleID"] as? String
             else {
                 continue
             }
-
-            let version = (plist["CFBundleShortVersionString"] as? String)
-                ?? (plist["CFBundleVersion"] as? String)
-                ?? "?"
-            let chain = plist["DMChain"] as? String
-            let commitVersion = (plist["DMCommit"] as? String) ?? "latest"
-            let bundleID = plist["CFBundleIdentifier"] as? String
-            let minSystemVersion = plist["LSMinimumSystemVersion"] as? String
-            let execName = (plist["CFBundleExecutable"] as? String) ?? "nxnative"
-            let execURL = appURL.appendingPathComponent("Contents/MacOS/\(execName)")
-            let dateURL = fm.fileExists(atPath: execURL.path) ? execURL : plistURL
-            let attrs = try? fm.attributesOfItem(atPath: dateURL.path)
-            let modDate = (attrs?[.modificationDate] as? Date) ?? Date.distantPast
-            let sizeBytes = directorySize(at: appURL)
-
-            results.append(BuildArtifactInfo(
-                appName: appName,
-                version: version,
-                buildDate: modDate,
-                commit: commitVersion,
-                chain: chain,
-                sizeBytes: sizeBytes,
-                bundleIdentifier: bundleID,
-                minimumSystemVersion: minSystemVersion
-            ))
+            let tid = rawTID.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !tid.isEmpty else { continue }
+            grouped[tid, default: []].append(appURL)
         }
-        return results
+        return grouped
     }
 
     static func directorySize(at url: URL) -> Int64? {
@@ -647,7 +716,7 @@ enum GameScanner {
         return total > 0 ? total : nil
     }
 
-    static let supportedIconExtensions: [String] = ["png", "jpg", "jpeg", "webp", "heic", "icns"]
+    static let supportedIconExtensions: [String] = ["png", "jpg", "jpeg", "webp", "heic", "avif", "icns"]
     static let preferredIconBaseNames: [String] = ["icon", "cover", "game", "game-icon", "game-cover", "1024-mac"]
 
     static func findIcon(in folder: URL, titleID: String? = nil) -> (image: NSImage, url: URL)? {
@@ -781,9 +850,19 @@ enum GameScanner {
     }
 
     private static func renderNormalizedIconData(from sourceURL: URL) -> Data? {
-        guard let image = NSImage(contentsOf: sourceURL) else { return nil }
-        var proposedRect = NSRect(origin: .zero, size: image.size)
-        guard let cgImage = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else {
+        let cgImage: CGImage? = {
+            if let image = NSImage(contentsOf: sourceURL) {
+                var proposedRect = NSRect(origin: .zero, size: image.size)
+                if let cg = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) {
+                    return cg
+                }
+            }
+            if let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil) {
+                return CGImageSourceCreateImageAtIndex(source, 0, nil)
+            }
+            return nil
+        }()
+        guard let cgImage else {
             return nil
         }
 

@@ -52,6 +52,148 @@ struct BuildQueueItem: Identifiable, Equatable {
     var stepLabel: String = ""
     var duration: TimeInterval?
     var startDate: Date?
+    var etaSeconds: Double?
+}
+
+/// Structured NDJSON events emitted by `scripts/build_ipa_from_nsp.py --progress json`.
+enum BuildProgressEvent: Equatable, Sendable {
+    case stage(k: Int, n: Int, name: String, step: String)
+    case step(k: Int, name: String, step: String)
+    case progress(
+        k: Int,
+        name: String,
+        step: String,
+        done: Double,
+        total: Double,
+        unit: String,
+        estimated: Bool,
+        note: String,
+        fraction: Double?,
+        etaSeconds: Double?
+    )
+    case stageEnd(k: Int, name: String, ok: Bool, warn: Bool, summary: String, elapsedSeconds: Double)
+    case shadersStale(reason: String, oldValue: String, newValue: String, count: Int)
+    case game(titleID: String, name: String, version: String, bundleID: String, outPath: String?)
+    case say(message: String, isError: Bool)
+    case unknown(event: String, raw: String)
+
+    static func parse(line: String) -> BuildProgressEvent? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{"),
+              let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ev = obj["ev"] as? String
+        else {
+            return nil
+        }
+
+        switch ev {
+        case "stage":
+            return .stage(
+                k: intValue(obj["k"]) ?? 0,
+                n: intValue(obj["n"]) ?? 0,
+                name: obj["name"] as? String ?? "",
+                step: obj["step"] as? String ?? ""
+            )
+        case "step":
+            return .step(
+                k: intValue(obj["k"]) ?? 0,
+                name: obj["name"] as? String ?? "",
+                step: obj["step"] as? String ?? ""
+            )
+        case "progress":
+            return .progress(
+                k: intValue(obj["k"]) ?? 0,
+                name: obj["name"] as? String ?? "",
+                step: obj["step"] as? String ?? "",
+                done: doubleValue(obj["done"]) ?? 0,
+                total: doubleValue(obj["total"]) ?? 0,
+                unit: obj["unit"] as? String ?? "",
+                estimated: boolValue(obj["est"]) ?? false,
+                note: obj["note"] as? String ?? "",
+                fraction: doubleValue(obj["frac"]),
+                etaSeconds: doubleValue(obj["eta"])
+            )
+        case "stage_end":
+            return .stageEnd(
+                k: intValue(obj["k"]) ?? 0,
+                name: obj["name"] as? String ?? "",
+                ok: boolValue(obj["ok"]) ?? false,
+                warn: boolValue(obj["warn"]) ?? false,
+                summary: obj["summary"] as? String ?? "",
+                elapsedSeconds: doubleValue(obj["elapsed"]) ?? 0
+            )
+        case "shaders_stale":
+            return .shadersStale(
+                reason: obj["reason"] as? String ?? "",
+                oldValue: stringified(obj["old"]),
+                newValue: stringified(obj["new"]),
+                count: intValue(obj["count"]) ?? 0
+            )
+        case "game":
+            return .game(
+                titleID: (obj["title_id"] as? String ?? "").uppercased(),
+                name: obj["name"] as? String ?? "",
+                version: obj["version"] as? String ?? "",
+                bundleID: obj["bundle_id"] as? String ?? "",
+                outPath: obj["out"] as? String
+            )
+        case "say":
+            let message = obj["msg"] as? String ?? ""
+            return .say(message: message, isError: message.hasPrefix("[RED] "))
+        default:
+            return .unknown(event: ev, raw: trimmed)
+        }
+    }
+
+    private static func intValue(_ any: Any?) -> Int? {
+        if let i = any as? Int {
+            return i
+        }
+        if let n = any as? NSNumber {
+            return n.intValue
+        }
+        return nil
+    }
+
+    private static func doubleValue(_ any: Any?) -> Double? {
+        if any == nil || any is NSNull {
+            return nil
+        }
+        if let d = any as? Double {
+            return d
+        }
+        if let n = any as? NSNumber {
+            return n.doubleValue
+        }
+        return nil
+    }
+
+    private static func boolValue(_ any: Any?) -> Bool? {
+        if let b = any as? Bool {
+            return b
+        }
+        if let n = any as? NSNumber {
+            return n.boolValue
+        }
+        return nil
+    }
+
+    private static func stringified(_ any: Any?) -> String {
+        if let s = any as? String {
+            return s
+        }
+        if let arr = any as? [String] {
+            return arr.joined(separator: ", ")
+        }
+        if let arr = any as? [Any] {
+            return arr.map { "\($0)" }.joined(separator: ", ")
+        }
+        if let any, !(any is NSNull) {
+            return "\(any)"
+        }
+        return ""
+    }
 }
 
 struct BuildArtifactInfo: Equatable {
@@ -181,12 +323,73 @@ enum PreflightStatus: Equatable, Sendable {
     }
 }
 
+enum PreflightRepairAction: Equatable, Sendable {
+    case downloadMetalToolchain
+    case brewInstall(brewPath: String, formulas: [String])
+    case pipInstall(pythonPath: String, packages: [String], breakSystemPackages: Bool)
+    case openURL(URL, label: String)
+
+    var buttonTitle: String {
+        switch self {
+        case .downloadMetalToolchain:
+            "Download Metal"
+        case let .brewInstall(_, formulas):
+            "Install \(formulas.joined(separator: ", "))"
+        case .pipInstall:
+            "Install Packages"
+        case let .openURL(_, label):
+            label
+        }
+    }
+
+    var isAutomated: Bool {
+        switch self {
+        case .downloadMetalToolchain, .brewInstall, .pipInstall:
+            true
+        case .openURL:
+            false
+        }
+    }
+
+    var executableAndArguments: (executable: String, arguments: [String])? {
+        switch self {
+        case .downloadMetalToolchain:
+            ("/usr/bin/xcodebuild", ["-downloadComponent", "MetalToolchain"])
+        case let .brewInstall(brewPath, formulas):
+            (brewPath, ["install"] + formulas)
+        case let .pipInstall(pythonPath, packages, breakSystemPackages):
+            (
+                pythonPath,
+                ["-m", "pip", "install"]
+                    + (breakSystemPackages ? ["--break-system-packages"] : [])
+                    + packages
+            )
+        case .openURL:
+            nil
+        }
+    }
+
+    var commandSummary: String {
+        switch self {
+        case .downloadMetalToolchain:
+            "xcodebuild -downloadComponent MetalToolchain"
+        case let .brewInstall(_, formulas):
+            "brew install \(formulas.joined(separator: " "))"
+        case let .pipInstall(pythonPath, packages, breakSystemPackages):
+            "\(pythonPath) -m pip install\(breakSystemPackages ? " --break-system-packages" : "") \(packages.joined(separator: " "))"
+        case let .openURL(url, _):
+            url.absoluteString
+        }
+    }
+}
+
 struct PreflightCheckItem: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let status: PreflightStatus
     let detail: String
     let isRequired: Bool
+    var repairAction: PreflightRepairAction?
 }
 
 struct NXNativeRepoStatus: Equatable, Sendable {
