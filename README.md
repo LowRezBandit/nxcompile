@@ -75,12 +75,11 @@ Games built with nxCompile work out of the box with **[nxLaunch](https://github.
   <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
 </a>
 </div>
-
 <div align="center">
-
 <a href="https://github.com/LowRezBandit/nxlaunch">
-  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/assets/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/Resources/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
 </a>
+</div>
 
 #### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
 
