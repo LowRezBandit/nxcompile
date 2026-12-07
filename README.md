@@ -4,7 +4,7 @@
 
 # nxCompile
 
-A clean and lightweight native macOS builder for **[nxnative](https://github.com/seedds/nxnative)** and **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
+A native macOS GUI builder for **[nxnative](https://github.com/seedds/nxnative)** and **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
 
 [![Platform](https://img.shields.io/badge/macOS-14%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
@@ -16,69 +16,54 @@ A clean and lightweight native macOS builder for **[nxnative](https://github.com
 
 ![nxCompile Main Window](docs/screenshots/main-screen.png)
 
+nxCompile wraps the `nxnative` build process in a lightweight and fast SwiftUI interface so you can organize your library and compile your Switch games into native macOS `.app` bundles without managing CLI flags or hidden folders.
+
 ---
 
-## Drop In. Build Native.
+## Features
 
-### Zero-Friction Library Scanning.
+### Automatic Library Organization
 
-Point nxCompile at your game sources folder and your library organizes itself. It automatically detects `.nsp`, `.xci`, `.nsz`, and `.nup` packages, splits multi-game folders into individual entries, groups Base, Update, and DLC files, and even flags when a newer update is ready to build.
+Point nxCompile at your game folder to scan and catalog `.nsp`, `.xci`, `.nsz`, `.nup`, and custom `build.sh` directories. It splits multi-game folders into separate titles, groups Base, Update, and DLC packages together, and flags titles that have a newer update available to rebuild.
 
-### Smart Pipeline, Zero Guesswork.
+### Automated & Custom Build Pipelines
 
-Stop juggling CLI flags and manual prep work. nxCompile auto-detects Switch 1 and Switch 2, and turns game artwork into crisp macOS icons.
+Automatically detects Switch 1 and Switch 2 games, passes the required arguments to `nxnative`, and converts game artwork into native macOS `.icns` app icons. For titles that need IPS patches, mods, or custom pre/post-processing, drop a `build.sh` script into the game folder (even without standard package files) to override the default pipeline and copy the resulting `.app` to your games folder. Builds output directly to `/Applications` or a custom directory ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
 
-### Designed for Batch Builds.
+### Batch Queue, Stage Progress & Live Logs
 
-Build a single game or queue your entire library—with cancel, retry, and resume support. Watch live color-coded logs as builds progress, filter to warnings and errors in one click, and jump straight to any failure.
+Compile single games or queue your entire library with support for canceling, retrying, and resuming builds. Track per-stage progress and estimated time remaining (ETA) in both the queue and log view, filter real-time color-coded logs to warnings or errors in one click, and jump straight to failed steps.
 
 <div align="center">
 <img src="docs/screenshots/build-queue.png" alt="Build Queue and Live Logs" width="600" />
 </div>
 
-### Per-Game Control Without Terminal Diving.
+### Per-Game Configuration & Notes
 
-#### Built-In `env.txt` Editor
-
-Fine-tune individual titles without touching hidden folders. Create, edit, and reveal per-title `nxnative` runtime overrides directly in the app.
+- **Built-in `env.txt` & `build.sh` Editors:** Create, edit, and reveal per-title `nxnative` runtime environment overrides or custom `build.sh` scripts directly in the app—with executable permissions (`chmod`) handled automatically for `build.sh`.
+- **Compatibility Notes & Overrides:** Read per-title `nxnative` `readme.md` setup notes alongside your library, customize output `.app` names, or override Title IDs before building.
 
 ![env.txt Editor](docs/screenshots/env-editor.png)
-
-#### Game Notes Viewer
-
-Review per-title `nxnative` `readme.md` compatibility and setup notes right alongside your library, and customize output `.app` names or override Title IDs in place.
-
 ![nxnative README.md Viewer](docs/screenshots/nxnative-readme.png)
 
-### Preflight Diagnostics & Settings.
+### Environment Diagnostics & Cleanup
 
-Validate your `nxnative` checkout, Python environment, `prod.keys`, and output paths before you build—and clean up temporary build artifacts in one click.
+Run preflight diagnostics to catch environment, Python 3, `nxnative`, `prod.keys`, and output path issues before starting a build, and clear temporary build folders in one click.
+
 <div align="center">
 <img src="docs/screenshots/settings.png" alt="Settings and Environment Diagnostics" width="400" />
 </div>
 
-### Fast & Lightweight.
+---
 
-Written in pure native Swift and SwiftUI for macOS 14+. Launches instantly and stays out of your way while your builds run.
+## Companion App: nxLaunch
 
-### Built for macOS. Made for nxLaunch.
-
-Build directly into `/Applications` or any custom library folder—and launch straight into **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)** out of the box.
+Games built with nxCompile work out of the box with **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**, a fullscreen TV-mode launcher for macOS.
 
 <div align="center">
-
 <a href="https://github.com/LowRezBandit/nxlaunch">
-  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/Resources/nxLaunch.svg" alt="nxLaunch" width="96" height="96" />
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
 </a>
-
-#### Works best with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
-
-<img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch Screenshot" width="75%" />
-
-A fullscreen TV-mode launcher for nxnative and nxCompile games.
-
-[![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
-
 </div>
 
 ---
@@ -86,51 +71,47 @@ A fullscreen TV-mode launcher for nxnative and nxCompile games.
 ## Prerequisites
 
 - **macOS 14.0+** (Sonoma or newer)
-- **Xcode & Git** (`xcodebuild` and `git` are required at runtime to build games, as well as to compile from source)
+- **Xcode & Git** (`xcodebuild` and `git` are required at runtime to compile `.app` bundles, as well as to build nxCompile from source)
 - **Python 3** & a local **[nxnative](https://github.com/seedds/nxnative)** checkout (`scripts/build_ipa_from_nsp.py`)
 - **`prod.keys`** (user-provided; required for Switch 1 builds and `nx_extract --contents` scanning)
 
-See [docs/HOWTO.md](docs/HOWTO.md#1-installation--initial-setup) for first-time environment setup steps.
+See [docs/HOWTO.md](docs/HOWTO.md#1-installation--initial-setup) for initial environment setup.
 
 ---
 
-## Installation (Pre-built Release)
+## Installation
+
+### Pre-built Release
 
 1. Download the latest `.zip` from the **[Releases](https://github.com/LowRezBandit/nxcompile/releases)** page, unzip it, and move **nxCompile.app** to `/Applications`.
-2. **Allow the unsigned app in macOS Gatekeeper:** Because the app is not notarized with an Apple Developer ID, macOS will block it on first launch:
+2. **Bypass Gatekeeper:** Because the app is not notarized with an Apple Developer ID, clear the quarantine attribute before opening:
    ```bash
    xattr -cr "/Applications/nxCompile.app"
    ```
-   _(Or open **System Settings → Privacy & Security** after attempting to launch and click **Open Anyway**.)_
+   _(Alternatively, open **System Settings → Privacy & Security** after attempting to launch and click **Open Anyway**.)_
 
----
-
-## Quick Start (Build from Source)
+### Build from Source
 
 ```bash
-git clone https://github.com/LowRezBandit/nxcompile.git
+git clone [https://github.com/LowRezBandit/nxcompile.git](https://github.com/LowRezBandit/nxcompile.git)
 cd nxcompile
 make
 make install
 ```
 
-To build and run the test suite with Swift Package Manager:
+To build and run tests via Swift Package Manager:
 
 ```bash
 swift build
 swift test
 ```
 
-On first launch, open **Settings** (`⌘,`) to configure your **Game Sources Folder**, **Build Output Location** (`/Applications` or a custom folder), **nxnative Repo Folder**, and **`prod.keys`** path. See [docs/HOWTO.md](docs/HOWTO.md) for the complete user guide and [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+On first launch, open **Settings** (`⌘,`) to set your **Game Sources Folder**, **Build Output Location**, **nxnative Repo Folder**, and **`prod.keys`** path. See [docs/HOWTO.md](docs/HOWTO.md) for the full user guide and [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
 
 ---
 
-## License
+## License & Disclaimer
 
-This project is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.
+Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.
 
----
-
-## Disclaimer
-
-nxCompile is a frontend utility for **[nxnative](https://github.com/seedds/nxnative)** and a companion to **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**. It does **not** include any copyrighted game files, firmware, or encryption keys (`prod.keys`). You are responsible for supplying your own legally owned game backups and keys.
+nxCompile is a frontend utility for **[nxnative](https://github.com/seedds/nxnative)** and a companion to **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**. It does not include copyrighted game files, firmware, or encryption keys (`prod.keys`). You must supply your own legally owned game backups and keys.
