@@ -56,8 +56,20 @@ struct SettingsView: View {
         )
         .background(SettingsWindowAccessor())
         .task {
+            if let requested = manager.requestedSettingsTab,
+               let tab = SettingsTab(rawValue: requested)
+            {
+                selectedTab = tab
+                manager.requestedSettingsTab = nil
+            }
             manager.runPreflightChecks()
             manager.refreshNXNativeRepoStatus()
+        }
+        .onChange(of: manager.requestedSettingsTab) { _, requested in
+            if let requested, let tab = SettingsTab(rawValue: requested) {
+                selectedTab = tab
+                manager.requestedSettingsTab = nil
+            }
         }
         .onChange(of: manager.nxnativeRepoPath) { _, _ in
             manager.refreshNXNativeRepoStatus()

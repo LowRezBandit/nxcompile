@@ -68,4 +68,43 @@ struct LogFormatterTests {
         let cleaned = manager.stripNonSGRANSI(raw)
         #expect(cleaned == "\u{1B}[32mOK\u{1B}[0m")
     }
+
+    @Test("BuildFailureDiagnoser classifies high-signal failures with recovery actions")
+    func diagnoseKnownFailures() {
+        let keysDiag = BuildFailureDiagnoser.diagnose(
+            log: "Error: prod.keys not found at /tmp/prod.keys\n=== Failed Test (exit 1) ===",
+            exitCode: 1
+        )
+        #expect(keysDiag.action == .openBuildToolsSettings)
+        #expect(keysDiag.detailLine?.contains("prod.keys") == true)
+
+        let pythonDiag = BuildFailureDiagnoser.diagnose(
+            log: "ModuleNotFoundError: No module named 'zstandard'",
+            exitCode: 1
+        )
+        #expect(pythonDiag.action == .openHealthCheck)
+
+        let diskDiag = BuildFailureDiagnoser.diagnose(
+            log: "OSError: [Errno 28] No space left on device",
+            exitCode: 1
+        )
+        #expect(diskDiag.action == .cleanBuildFolders)
+
+        let signDiag = BuildFailureDiagnoser.diagnose(
+            log: "codesign failed with exit code 1",
+            exitCode: 1
+        )
+        #expect(signDiag.action == .openBuildToolsSettings)
+    }
+
+    @Test("BuildFailureDiagnoser falls back to last error line for unknown failures")
+    func diagnoseFallbackErrorLine() {
+        let diag = BuildFailureDiagnoser.diagnose(
+            log: "Translating shaders...\nerror: Metal shader compilation failed at pass 3\n=== Failed Game (exit 2) ===",
+            exitCode: 2
+        )
+        #expect(diag.action == .jumpToError)
+        #expect(diag.title == "Build Failed (exit 2)")
+        #expect(diag.detailLine == "error: Metal shader compilation failed at pass 3")
+    }
 }

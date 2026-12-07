@@ -22,9 +22,18 @@ struct SidebarPaneView: View {
         !visibleGames.isEmpty && visibleGames.allSatisfy(\.isSelected)
     }
 
+    private var checkedVisibleCount: Int {
+        visibleGames.filter(\.isSelected).count
+    }
+
     private var actionableSelectedCount: Int {
         let activeIDs = manager.activeQueueGameIDs
-        return visibleGames.filter { $0.isSelected && !activeIDs.contains($0.id) }.count
+        let checkedCount = visibleGames.filter { $0.isSelected && !activeIDs.contains($0.id) }.count
+        if checkedCount > 0 {
+            return checkedCount
+        }
+        guard manager.highlightedGameIDs.count > 1 else { return 0 }
+        return visibleGames.filter { manager.highlightedGameIDs.contains($0.id) && !activeIDs.contains($0.id) }.count
     }
 
     private var failedCount: Int {
@@ -107,7 +116,34 @@ struct SidebarPaneView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DesignSpacing.sm) {
+            Toggle(isOn: Binding(
+                get: { allVisibleSelected },
+                set: { manager.selectAll($0, matching: visibleGameIDs) }
+            )) {
+                Text(allVisibleSelected ? "Deselect All" : "Select All")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .disabled(visibleGames.isEmpty)
+            .fixedSize()
+
+            if checkedVisibleCount > 0, !allVisibleSelected {
+                Button("Clear (\(checkedVisibleCount))") {
+                    manager.selectAll(false, matching: visibleGameIDs)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Uncheck all selected games")
+                .accessibilityLabel("Clear \(checkedVisibleCount) checked games")
+            }
+
+            Divider()
+                .frame(height: 14)
+
             Image(systemName: "magnifyingglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -140,6 +176,7 @@ struct SidebarPaneView: View {
             .controlSize(.small)
             .fixedSize()
         }
+        .frame(minHeight: 24)
         .panelToolbarStyle(hasBackground: true)
     }
 
@@ -149,18 +186,6 @@ struct SidebarPaneView: View {
             systemImage: "gamecontroller",
             badgeCount: manager.games.isEmpty ? nil : manager.games.count
         ) {
-            Toggle(isOn: Binding(
-                get: { allVisibleSelected },
-                set: { manager.selectAll($0, matching: visibleGameIDs) }
-            )) {
-                Text("Select All")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .toggleStyle(.checkbox)
-            .controlSize(.small)
-            .disabled(visibleGames.isEmpty)
-
             Button {
                 manager.loadGames()
             } label: {
@@ -175,20 +200,8 @@ struct SidebarPaneView: View {
             .disabled(manager.isBuilding)
 
             Menu {
-                Button(allVisibleSelected ? "Deselect All" : "Select All") {
-                    manager.selectAll(!allVisibleSelected, matching: visibleGameIDs)
-                }
-                .disabled(visibleGames.isEmpty)
-
                 Button("Select Outdated (\(outdatedCount))") {
                     manager.selectOutdated()
-                }
-                .disabled(outdatedCount == 0)
-
-                Button {
-                    manager.buildOutdated()
-                } label: {
-                    Label("Build Outdated (\(outdatedCount))", systemImage: "hammer")
                 }
                 .disabled(outdatedCount == 0)
 
@@ -306,6 +319,16 @@ struct SidebarPaneView: View {
                     .buttonStyle(.bordered)
             }
 
+            if outdatedCount > 0 {
+                Button {
+                    manager.buildOutdated()
+                } label: {
+                    Label("Build Outdated (\(outdatedCount))", systemImage: "arrow.up.circle")
+                }
+                .buttonStyle(.bordered)
+                .help("Queue all games with available updates")
+            }
+
             if failedCount > 0 {
                 Button {
                     manager.retryFailed()
@@ -315,24 +338,6 @@ struct SidebarPaneView: View {
                 .tint(.orange)
                 .buttonStyle(.bordered)
                 .help("Re-queue all failed builds")
-            }
-
-            if manager.highlightedGameIDs.count > 1 {
-                let highlighted = manager.highlightedGameIDs
-                Menu("Selection (\(highlighted.count))") {
-                    Button("Add Selected to Queue (\(highlighted.count))") {
-                        manager.enqueueHighlighted(highlighted)
-                    }
-                    Divider()
-                    Button("Check Selected (\(highlighted.count))") {
-                        manager.setChecked(true, for: highlighted)
-                    }
-                    Button("Uncheck Selected (\(highlighted.count))") {
-                        manager.setChecked(false, for: highlighted)
-                    }
-                }
-                .menuStyle(.borderedButton)
-                .help("Actions for highlighted games")
             }
 
             Spacer()
@@ -357,6 +362,7 @@ struct SidebarPaneView: View {
                 )
             }
         }
+        .frame(minHeight: 28)
         .padding(DesignSpacing.md)
         .background(DesignSurface.panelChrome)
     }
@@ -365,15 +371,11 @@ struct SidebarPaneView: View {
         Button {
             manager.buildSelected(matching: visibleGameIDs)
         } label: {
-            if manager.isBuilding {
-                Label("Add Selected to Queue (\(actionableSelectedCount))", systemImage: "plus.circle")
-            } else {
-                Label("Build Selected (\(actionableSelectedCount))", systemImage: "hammer")
-            }
+            Label("Build Selected (\(actionableSelectedCount))", systemImage: "hammer")
         }
         .keyboardShortcut("b", modifiers: .command)
         .disabled(actionableSelectedCount == 0 || visibleGames.isEmpty)
-        .help(manager.isBuilding ? "Add checked games to the build queue (⌘B)" : "Build checked games (⌘B)")
+        .help(manager.isBuilding ? "Add selected games to the build queue (⌘B)" : "Build selected games (⌘B)")
     }
 }
 
@@ -555,9 +557,16 @@ private struct SidebarGameRow: View {
                     }
                     return game.status.label
                 }()
-                Text(statusText)
-                    .sidebarCapsulePill(tint: game.status.color, isSelected: isSelected)
-                    .lineLimit(1)
+                HStack(spacing: 3) {
+                    if case .failed = game.status {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                    }
+                    Text(statusText)
+                }
+                .sidebarCapsulePill(tint: game.status.color, isSelected: isSelected)
+                .lineLimit(1)
+                .help(game.status.helpText ?? statusText)
             }
 
             if missingTitleID {

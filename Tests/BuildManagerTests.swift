@@ -755,4 +755,63 @@ struct CustomBuildScriptTests {
         #expect(updated.builtAppURLs.map(\.standardizedFileURL) == [oldAppURL.standardizedFileURL])
         #expect(updated.buildInfo.count == 1)
     }
+
+    @Test("buildSelected falls back to highlightedGameIDs when no checkboxes are ticked")
+    @MainActor
+    func buildSelectedFallsBackToHighlightedIDs() {
+        let game1 = GameEntry(
+            id: "0100000000000001",
+            name: "Game 1",
+            folderURL: URL(fileURLWithPath: "/tmp/Game1"),
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let game2 = GameEntry(
+            id: "0100000000000002",
+            name: "Game 2",
+            folderURL: URL(fileURLWithPath: "/tmp/Game2"),
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game1, game2])
+        manager.highlightedGameIDs = [game1.id, game2.id]
+
+        manager.buildSelected(startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == [game1.id, game2.id])
+    }
+
+    @Test("saveCustomBuildScript deletes empty script and runBuild rejects empty build.sh")
+    @MainActor
+    func emptyBuildScriptHandling() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxcompile-empty-script-\(UUID().uuidString)")
+        let gameFolder = tempRoot.appendingPathComponent("EmptyScriptGame")
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let scriptURL = gameFolder.appendingPathComponent("build.sh")
+        let game = GameEntry(
+            id: "EmptyScriptGame",
+            name: "EmptyScriptGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        try manager.saveCustomBuildScript("#!/bin/zsh\necho ok\n", for: game)
+        #expect(fm.fileExists(atPath: scriptURL.path))
+        #expect(manager.games.first?.customBuildScriptURL == scriptURL)
+
+        // Saving whitespace-only removes build.sh and clears customBuildScriptURL
+        try manager.saveCustomBuildScript("   \n  ", for: game)
+        #expect(!fm.fileExists(atPath: scriptURL.path))
+        #expect(manager.games.first?.customBuildScriptURL == nil)
+
+        // An empty build.sh created externally fails runBuild instead of exiting 0
+        try "".write(to: scriptURL, atomically: true, encoding: .utf8)
+        let exitCode = await manager.runBuild(for: game)
+        #expect(exitCode != 0)
+        #expect(manager.games.first?.log.contains("empty") == true)
+    }
 }

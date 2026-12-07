@@ -16,9 +16,16 @@ enum BuildStatus: Equatable {
         case .queued: "Queued"
         case .building: "Building..."
         case .succeeded: "Complete"
-        case let .failed(code): "Failed (\(code))"
+        case .failed: "Failed"
         case .stopped: "Stopped"
         case .cancelled: "Cancelled"
+        }
+    }
+
+    var helpText: String? {
+        switch self {
+        case let .failed(code): "Build failed with exit code \(code)"
+        default: nil
         }
     }
 

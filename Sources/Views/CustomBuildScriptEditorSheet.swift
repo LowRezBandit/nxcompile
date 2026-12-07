@@ -7,6 +7,7 @@ struct CustomBuildScriptEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var content: String = ""
     @State private var errorMessage: String?
+    @State private var showDeleteConfirm = false
 
     private var scriptURL: URL {
         manager.customBuildScriptFileURL(for: game)
@@ -74,6 +75,14 @@ struct CustomBuildScriptEditorSheet: View {
                 }
                 .disabled(revealTarget == nil)
 
+                if scriptExists {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Label("Delete build.sh…", systemImage: "trash")
+                    }
+                }
+
                 Spacer()
 
                 Button("Cancel", role: .cancel) {
@@ -91,6 +100,18 @@ struct CustomBuildScriptEditorSheet: View {
         .task(id: game.id) {
             load()
         }
+        .confirmationDialog(
+            "Delete custom build.sh?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete build.sh", role: .destructive) {
+                deleteScript()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes build.sh from \(game.name) and reverts to the standard NXNative build process.")
+        }
     }
 
     private func load() {
@@ -103,11 +124,28 @@ struct CustomBuildScriptEditorSheet: View {
     }
 
     private func save() {
+        if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if scriptExists {
+                showDeleteConfirm = true
+            } else {
+                dismiss()
+            }
+            return
+        }
         do {
             try manager.saveCustomBuildScript(content, for: game)
             dismiss()
         } catch {
             errorMessage = "Failed to save build.sh: \(error.localizedDescription)"
+        }
+    }
+
+    private func deleteScript() {
+        do {
+            try manager.deleteCustomBuildScript(for: game)
+            dismiss()
+        } catch {
+            errorMessage = "Failed to delete build.sh: \(error.localizedDescription)"
         }
     }
 }

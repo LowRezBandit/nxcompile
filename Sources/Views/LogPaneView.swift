@@ -7,12 +7,14 @@ struct LogPaneView: View {
 
     @AppStorage("logFontSize") private var logFontSize: Double = 11.5
     @AppStorage("logWrapLines") private var logWrapLines = true
+    @Environment(\.openSettings) private var openSettings
 
     @State private var logController = LogViewerController()
     @State private var showIssuesOnly = false
     @State private var copiedLog = false
     @State private var copyResetTask: Task<Void, Never>?
     @State private var showClearLogsConfirm = false
+    @State private var dismissedFailureKeys: Set<String> = []
     @FocusState private var isSearchFocused: Bool
 
     private static let minFontSize: Double = 9.0
@@ -33,15 +35,53 @@ struct LogPaneView: View {
                let queueItem = manager.queueItem(for: game.id),
                queueItem.status == .queued
             {
-                return "\(game.name) in queue waiting to be built\n"
+                return "\(manager.effectiveAppName(for: game)) in queue waiting to be built\n"
             }
             return game.log
         }
-        return manager.globalLog
+        return ""
     }
 
     private var issueCount: Int {
         LogFormatter.countIssues(in: displayedLog)
+    }
+
+    private var failedBannerTargets: [(game: GameEntry, exitCode: Int32)] {
+        if !showCombinedLog {
+            if let game = inspectedLogGame,
+               let exitCode = failedExitCode(for: game),
+               !game.log.isEmpty
+            {
+                return [(game, exitCode)]
+            }
+            return []
+        }
+
+        var targets: [(game: GameEntry, exitCode: Int32)] = []
+        var seenIDs: Set<String> = []
+        for item in manager.queueItems {
+            guard seenIDs.insert(item.id).inserted,
+                  let game = manager.games.first(where: { $0.id == item.id }),
+                  let exitCode = failedExitCode(for: game),
+                  !game.log.isEmpty
+            else {
+                continue
+            }
+            targets.append((game, exitCode))
+        }
+        return targets
+    }
+
+    private func failedExitCode(for game: GameEntry) -> Int32? {
+        if case let .failed(exitCode) = game.status {
+            return exitCode
+        }
+        if let item = manager.queueItem(for: game.id),
+           case let .failed(exitCode) = item.status
+        {
+            return exitCode
+        }
+        return nil
     }
 
     var body: some View {
@@ -49,6 +89,16 @@ struct LogPaneView: View {
             PanelHeader(title: "Build Log", systemImage: "terminal") {
                 if manager.isBuilding {
                     activeBuildBadge
+                } else if !showCombinedLog, let game = inspectedLogGame {
+                    Text(manager.effectiveAppName(for: game))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, DesignSpacing.sm)
+                        .padding(.vertical, 3)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                        .help("Showing log for \(manager.effectiveAppName(for: game))")
                 }
             }
 
@@ -63,6 +113,15 @@ struct LogPaneView: View {
             }
 
             Divider()
+
+            ForEach(failedBannerTargets, id: \.game.id) { target in
+                let failureKey = "\(target.game.id):\(target.game.log.count)"
+                if !dismissedFailureKeys.contains(failureKey) {
+                    let diagnosis = BuildFailureDiagnoser.diagnose(log: target.game.log, exitCode: target.exitCode)
+                    failureSummaryBanner(diagnosis: diagnosis, game: target.game, failureKey: failureKey)
+                    Divider()
+                }
+            }
 
             ZStack {
                 LogTextView(
@@ -80,9 +139,13 @@ struct LogPaneView: View {
                     ContentUnavailableView {
                         Label("No Build Output", systemImage: "terminal")
                     } description: {
-                        Text(showCombinedLog
-                            ? "Start a build to stream combined output here."
-                            : "Select a game or start a build to view its log.")
+                        if showCombinedLog {
+                            Text("Start a build to stream session output here.")
+                        } else if let game = inspectedLogGame {
+                            Text("No build output for \(manager.effectiveAppName(for: game)) yet.")
+                        } else {
+                            Text("Select a game or start a build to view its log.")
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(DesignSurface.panelContent)
@@ -102,6 +165,11 @@ struct LogPaneView: View {
             }
         }
         .frame(minHeight: 220)
+        .onChange(of: manager.selectedGameID) { _, newValue in
+            if newValue != nil {
+                showCombinedLog = false
+            }
+        }
         .confirmationDialog(
             "Clear all build logs?",
             isPresented: $showClearLogsConfirm,
@@ -136,8 +204,8 @@ struct LogPaneView: View {
 
     private var logScopePicker: some View {
         Picker("", selection: $showCombinedLog) {
-            Text("Selected Game").tag(false)
-            Text("All Output").tag(true)
+            Text("Game Log").tag(false)
+            Text("Session Log").tag(true)
         }
         .labelsHidden()
         .pickerStyle(.segmented)
@@ -159,7 +227,12 @@ struct LogPaneView: View {
                 .toggleStyle(.button)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help(manager.followActiveBuild ? "Following active build log" : "Log pinned to selection (click to follow active build)")
+                .disabled(showCombinedLog)
+                .help(
+                    showCombinedLog
+                        ? "Unavailable in Session Log (all builds stream here)"
+                        : (manager.followActiveBuild ? "Following active build log" : "Log pinned to selection (click to follow active build)")
+                )
                 .accessibilityLabel("Follow active build")
                 .accessibilityValue(manager.followActiveBuild ? "On" : "Off")
 
@@ -379,6 +452,87 @@ struct LogPaneView: View {
             .accessibilityLabel("Close log search")
         }
         .panelToolbarStyle(hasBackground: true)
+    }
+
+    private func failureSummaryBanner(diagnosis: FailureDiagnosis, game: GameEntry, failureKey: String) -> some View {
+        HStack(alignment: .top, spacing: DesignSpacing.sm) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.callout)
+                .foregroundStyle(.red)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(showCombinedLog ? "\(manager.effectiveAppName(for: game)) — \(diagnosis.title)" : diagnosis.title)
+                    .font(.callout.weight(.semibold))
+                Text(diagnosis.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let detailLine = diagnosis.detailLine {
+                    Text(detailLine)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .textSelection(.enabled)
+                        .padding(.top, 2)
+                }
+            }
+
+            Spacer(minLength: DesignSpacing.sm)
+
+            HStack(spacing: DesignSpacing.xs) {
+                Button {
+                    performRecoveryAction(diagnosis.action, for: game)
+                } label: {
+                    Label(diagnosis.action.buttonTitle, systemImage: diagnosis.action.systemImage)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                if diagnosis.action != .jumpToError {
+                    Button {
+                        logController.jumpToNextError()
+                    } label: {
+                        Image(systemName: "exclamationmark.magnifyingglass")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Jump to error in log (⌘E)")
+                    .accessibilityLabel("Jump to error in log")
+                }
+
+                Button {
+                    dismissedFailureKeys.insert(failureKey)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Dismiss failure summary")
+                .accessibilityLabel("Dismiss failure summary")
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, DesignSpacing.md)
+        .padding(.vertical, DesignSpacing.sm)
+        .background(Color.red.opacity(0.08))
+    }
+
+    private func performRecoveryAction(_ action: FailureRecoveryAction, for game: GameEntry) {
+        switch action {
+        case .openBuildToolsSettings:
+            manager.requestedSettingsTab = "buildTools"
+            openSettings()
+        case .openHealthCheck:
+            manager.requestedSettingsTab = "healthCheck"
+            openSettings()
+        case .cleanBuildFolders:
+            manager.pendingCleanFoldersGame = game
+        case .jumpToError:
+            logController.jumpToNextError()
+        }
     }
 }
 

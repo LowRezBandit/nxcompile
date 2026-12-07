@@ -35,6 +35,7 @@ struct GameHeaderCard: View {
                         actionButtonsRow(builtApps: builtApps, workFolders: workFolders)
                             .fixedSize()
                     }
+                    .frame(minHeight: 28)
 
                     VStack(alignment: .leading, spacing: 6) {
                         FlowLayout(spacing: 6, rowSpacing: 5) {
@@ -412,12 +413,7 @@ struct GameHeaderCard: View {
             }
 
             if game.status != .idle {
-                Text(game.status.label)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(game.status.color)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(game.status.color.opacity(0.14), in: Capsule())
+                statusBadge(for: game.status)
             }
 
             if game.status != .building, let duration = game.lastBuildDuration {
@@ -440,6 +436,28 @@ struct GameHeaderCard: View {
             .popover(isPresented: $showTechnicalDetailsPopover, arrowEdge: .bottom) {
                 GameTechnicalDetailsPopover(game: game, manager: manager)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func statusBadge(for status: BuildStatus) -> some View {
+        let pill = HStack(spacing: 3) {
+            if case .failed = status {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+            }
+            Text(status.label)
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(status.color)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(status.color.opacity(0.14), in: Capsule())
+
+        if let helpText = status.helpText {
+            pill.help(helpText)
+        } else {
+            pill
         }
     }
 
@@ -635,7 +653,8 @@ struct GameHeaderCard: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, DesignSpacing.sm)
-                .padding(.vertical, DesignSpacing.xs)
+                .padding(.vertical, 3)
+                .frame(minHeight: 22)
                 .background(Color.secondary.opacity(0.12), in: Capsule())
                 .help("Build in progress (cancel from the Build Queue)")
                 .accessibilityElement(children: .combine)

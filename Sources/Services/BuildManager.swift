@@ -74,6 +74,7 @@ final class BuildManager {
     var pendingCleanBuiltAppGame: GameEntry?
     var pendingEnvEditorGame: GameEntry?
     var pendingCustomBuildEditorGame: GameEntry?
+    var requestedSettingsTab: String?
     private(set) var diskUsageCache: [String: GameDiskUsage] = [:]
 
     private static let maxLogCharacters = 500_000
@@ -1044,14 +1045,28 @@ final class BuildManager {
     }
 
     func buildSelected(matching ids: Set<String>? = nil, startIfIdle: Bool = true) {
-        let selectedIDs = games.filter { game in
+        let checkedIDs = games.filter { game in
             guard game.isSelected else { return false }
             if let ids {
                 return ids.contains(game.id)
             }
             return true
         }.map(\.id)
-        enqueueGames(ids: selectedIDs, clearCheckboxes: true, startIfIdle: startIfIdle)
+
+        if !checkedIDs.isEmpty {
+            enqueueGames(ids: checkedIDs, clearCheckboxes: true, startIfIdle: startIfIdle)
+            return
+        }
+
+        guard highlightedGameIDs.count > 1 else { return }
+        let highlightedIDs = games.filter { game in
+            guard highlightedGameIDs.contains(game.id) else { return false }
+            if let ids {
+                return ids.contains(game.id)
+            }
+            return true
+        }.map(\.id)
+        enqueueGames(ids: highlightedIDs, clearCheckboxes: false, startIfIdle: startIfIdle)
     }
 
     func buildAll() {
@@ -1456,6 +1471,10 @@ final class BuildManager {
     }
 
     func saveCustomBuildScript(_ content: String, for game: GameEntry) throws {
+        if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try deleteCustomBuildScript(for: game)
+            return
+        }
         let url = customBuildScriptFileURL(for: game)
         try FileManager.default.createDirectory(at: game.folderURL, withIntermediateDirectories: true)
         try content.write(to: url, atomically: true, encoding: .utf8)
@@ -1464,6 +1483,17 @@ final class BuildManager {
         let targetFolder = game.folderURL.standardizedFileURL
         for idx in games.indices where games[idx].folderURL.standardizedFileURL == targetFolder {
             games[idx].customBuildScriptURL = url
+        }
+    }
+
+    func deleteCustomBuildScript(for game: GameEntry) throws {
+        let url = customBuildScriptFileURL(for: game)
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+        let targetFolder = game.folderURL.standardizedFileURL
+        for idx in games.indices where games[idx].folderURL.standardizedFileURL == targetFolder {
+            games[idx].customBuildScriptURL = nil
         }
     }
 
@@ -2172,6 +2202,11 @@ final class BuildManager {
         var extraEnv: [String: String] = [:]
 
         if let customScriptURL = GameScanner.customBuildScriptURL(in: game.folderURL) {
+            let scriptContents = (try? String(contentsOf: customScriptURL, encoding: .utf8)) ?? ""
+            if scriptContents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                appendLog("Error: Custom build.sh is empty — add commands or delete build.sh to use the standard build.\n", for: gameID)
+                return -1
+            }
             executableURL = URL(fileURLWithPath: "/bin/bash")
             arguments = [customScriptURL.lastPathComponent]
             workingDirectory = game.folderURL

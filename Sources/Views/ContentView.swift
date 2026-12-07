@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var manager: BuildManager
-    @AppStorage("showCombinedLog") private var showCombinedLog = false
+    @State private var showCombinedLog = false
     @State private var showCleanAllFoldersConfirm = false
     @State private var cleanAllFoldersBytes: Int64?
     @State private var cleanGameFoldersBytes: Int64?

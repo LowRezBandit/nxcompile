@@ -214,13 +214,20 @@ private struct BuildQueueRow: View {
                             .truncationMode(.tail)
                             .layoutPriority(1)
 
-                        Text(item.status.label)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(item.status.color)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(item.status.color.opacity(0.14), in: Capsule())
-                            .fixedSize()
+                        HStack(spacing: 3) {
+                            if case .failed = item.status {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.caption2)
+                            }
+                            Text(item.status.label)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(item.status.color)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(item.status.color.opacity(0.14), in: Capsule())
+                        .fixedSize()
+                        .help(item.status.helpText ?? item.status.label)
 
                         if item.status == .building, !item.stepLabel.isEmpty {
                             Text(item.stepLabel)
