@@ -57,7 +57,11 @@ When a title needs more than the default pipeline, you never have to leave the a
 - **Built-in Compatibility Notes:** Read per-title `nxnative` `readme.md` instructions side-by-side with your library without repo diving, customize output `.app` names, or override Title IDs before compiling.
 
 <p align="center">
-  <img src="docs/screenshots/env-editor.png" alt="Built-in env.txt and build.sh Editor" width="85%" />
+  <img src="docs/screenshots/build-override.png" alt="Built-in build.sh Editor" width="85%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/env-editor.png" alt="Built-in env.txt Editor" width="85%" />
 </p>
 
 <p align="center">
