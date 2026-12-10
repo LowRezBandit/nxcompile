@@ -5,7 +5,9 @@ struct ContentView: View {
     @Bindable var manager: BuildManager
     @State private var showCombinedLog = false
     @State private var showCleanAllFoldersConfirm = false
+    @State private var presentCleanAllDialog = false
     @State private var cleanAllFoldersBytes: Int64?
+    @State private var presentCleanGameDialog = false
     @State private var cleanGameFoldersBytes: Int64?
 
     private var totalWorkFolderCount: Int {
@@ -45,53 +47,63 @@ struct ContentView: View {
         }
         .confirmationDialog(
             "Delete all build folders?",
-            isPresented: $showCleanAllFoldersConfirm,
+            isPresented: $presentCleanAllDialog,
             titleVisibility: .visible
         ) {
             Button("Delete Permanently", role: .destructive) {
+                showCleanAllFoldersConfirm = false
                 manager.cleanAllBuildFolders()
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) {
+                showCleanAllFoldersConfirm = false
+            }
         } message: {
-            let sizeText = cleanAllFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" } ?? " (calculating size…)"
+            let sizeText = cleanAllFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" } ?? ""
             Text("This will permanently delete \(totalWorkFolderCount) *_build / *_survey folder(s)\(sizeText) across all games to free disk space. They will be recreated on the next build.")
         }
         .onChange(of: showCleanAllFoldersConfirm) { _, isPresented in
             guard isPresented else {
+                presentCleanAllDialog = false
                 cleanAllFoldersBytes = nil
                 return
             }
             cleanAllFoldersBytes = nil
             let folders = manager.games.flatMap(\.workFolders)
-            Task.detached(priority: .utility) {
-                let total = BuildManager.workFoldersSizeBytes(for: folders)
-                await MainActor.run {
-                    cleanAllFoldersBytes = total
-                }
+            Task {
+                let total = await Task.detached(priority: .userInitiated) {
+                    BuildManager.workFoldersSizeBytes(for: folders)
+                }.value
+                guard showCleanAllFoldersConfirm else { return }
+                cleanAllFoldersBytes = total
+                presentCleanAllDialog = true
             }
         }
         .onChange(of: manager.pendingCleanFoldersGame?.id) { _, gameID in
             guard let gameID,
                   let game = manager.games.first(where: { $0.id == gameID })
             else {
+                presentCleanGameDialog = false
                 cleanGameFoldersBytes = nil
                 return
             }
             cleanGameFoldersBytes = nil
             let folders = game.workFolders
-            Task.detached(priority: .utility) {
-                let total = BuildManager.workFoldersSizeBytes(for: folders)
-                await MainActor.run {
-                    cleanGameFoldersBytes = total
-                }
+            Task {
+                let total = await Task.detached(priority: .userInitiated) {
+                    BuildManager.workFoldersSizeBytes(for: folders)
+                }.value
+                guard manager.pendingCleanFoldersGame?.id == gameID else { return }
+                cleanGameFoldersBytes = total
+                presentCleanGameDialog = true
             }
         }
         .confirmationDialog(
             "Delete build folders?",
             isPresented: Binding(
-                get: { manager.pendingCleanFoldersGame != nil },
+                get: { presentCleanGameDialog && manager.pendingCleanFoldersGame != nil },
                 set: {
                     if !$0 {
+                        presentCleanGameDialog = false
                         manager.pendingCleanFoldersGame = nil
                     }
                 }
@@ -102,15 +114,17 @@ struct ContentView: View {
                 if let game = manager.pendingCleanFoldersGame {
                     manager.cleanBuildFolders(for: game)
                 }
+                presentCleanGameDialog = false
                 manager.pendingCleanFoldersGame = nil
             }
             Button("Cancel", role: .cancel) {
+                presentCleanGameDialog = false
                 manager.pendingCleanFoldersGame = nil
             }
         } message: {
             if let game = manager.pendingCleanFoldersGame {
                 let names = game.workFolders.map(\.lastPathComponent).joined(separator: ", ")
-                let sizeText = cleanGameFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" } ?? " (calculating size…)"
+                let sizeText = cleanGameFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" } ?? ""
                 Text("This will permanently delete \(names)\(sizeText) in \(game.name) to free disk space. They will be recreated on the next build.")
             }
         }

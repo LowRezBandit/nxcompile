@@ -41,8 +41,10 @@ enum GameScanner {
         sourcesURL: URL,
         gamesRootURL: URL,
         flatOutputLayout: Bool = false,
+        buildRootURL: URL? = nil,
         metadataCache: [String: CachedPackageMetadata],
         appNameOverrides: [String: String] = [:],
+        titleIDOverrides: [String: String] = [:],
         previousByID: [String: ExistingGameState],
         savedChecked: Set<String>,
         useSavedChecked: Bool
@@ -73,7 +75,9 @@ enum GameScanner {
                 metadataCache: metadataCache,
                 gamesRootURL: gamesRootURL,
                 flatOutputLayout: flatOutputLayout,
+                buildRootURL: buildRootURL,
                 appNameOverrides: appNameOverrides,
+                titleIDOverrides: titleIDOverrides,
                 previousByID: previousByID,
                 savedChecked: savedChecked,
                 useSavedChecked: useSavedChecked,
@@ -91,7 +95,9 @@ enum GameScanner {
         metadataCache: [String: CachedPackageMetadata],
         gamesRootURL: URL,
         flatOutputLayout: Bool = false,
+        buildRootURL: URL? = nil,
         appNameOverrides: [String: String] = [:],
+        titleIDOverrides: [String: String] = [:],
         previousByID: [String: ExistingGameState] = [:],
         savedChecked: Set<String> = [],
         useSavedChecked: Bool = false,
@@ -103,7 +109,6 @@ enum GameScanner {
             sourcePackages: sourcePackages,
             metadataCache: metadataCache
         )
-        let workFolders = buildWorkFolders(in: folderURL)
         let customScriptURL = customBuildScriptURL(in: folderURL)
 
         if applicationTitleIDs.count > 1 {
@@ -117,12 +122,23 @@ enum GameScanner {
                 )
                 let customAppName = appNameOverrides[gameID]?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let appName = (customAppName?.isEmpty == false ? customAppName : nil) ?? folderName
-                let exactApps = builtAppURLs(forAppNames: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
-                let matchedApps = exactApps.isEmpty ? (builtAppsByTitleID[titleID.uppercased()] ?? []) : exactApps
+                let matchedApps = resolveBuiltAppURLs(
+                    appName: appName,
+                    titleID: titleID,
+                    gamesRootURL: gamesRootURL,
+                    flatOutputLayout: flatOutputLayout,
+                    builtAppsByTitleID: builtAppsByTitleID
+                )
                 let buildInfo = matchedApps.compactMap { readBuildArtifactInfo(at: $0, fallbackAppName: appName)?.info }
                 let availableUpdate = availableUpdateVersion(for: buildInfo, sourcePackages: filteredPackages, folderURL: folderURL)
                 let iconInfo = findIcon(in: folderURL, titleID: titleID)
                 let hasSwitch2 = hasSwitch2Source(packages: filteredPackages, detectedTitleID: titleID)
+                let effectiveTID = titleIDOverrides[gameID]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let workFolders = buildWorkFolders(
+                    in: folderURL,
+                    buildRootURL: buildRootURL,
+                    titleID: (effectiveTID?.isEmpty == false ? effectiveTID : nil) ?? titleID
+                )
 
                 let existing = previousByID[gameID]
                 let isChecked = useSavedChecked ? savedChecked.contains(gameID) : (existing?.isSelected ?? false)
@@ -151,14 +167,13 @@ enum GameScanner {
             var detectedTitleID = applicationTitleIDs.first ?? detectBaseTitleID(from: sourcePackages)
             let customAppName = appNameOverrides[folderName]?.trimmingCharacters(in: .whitespacesAndNewlines)
             let appName = (customAppName?.isEmpty == false ? customAppName : nil) ?? folderName
-            let exactApps = builtAppURLs(forAppNames: [appName], gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
-            let matchedApps: [URL] = if !exactApps.isEmpty {
-                exactApps
-            } else if let tid = detectedTitleID?.uppercased() {
-                builtAppsByTitleID[tid] ?? []
-            } else {
-                []
-            }
+            let matchedApps = resolveBuiltAppURLs(
+                appName: appName,
+                titleID: detectedTitleID,
+                gamesRootURL: gamesRootURL,
+                flatOutputLayout: flatOutputLayout,
+                builtAppsByTitleID: builtAppsByTitleID
+            )
             let artifacts = matchedApps.compactMap { readBuildArtifactInfo(at: $0, fallbackAppName: appName) }
             let buildInfo = artifacts.map(\.info)
             if detectedTitleID == nil {
@@ -167,6 +182,12 @@ enum GameScanner {
             let availableUpdate = availableUpdateVersion(for: buildInfo, sourcePackages: sourcePackages, folderURL: folderURL)
             let iconInfo = findIcon(in: folderURL, titleID: detectedTitleID)
             let hasSwitch2 = hasSwitch2Source(packages: sourcePackages, detectedTitleID: detectedTitleID)
+            let effectiveTID = titleIDOverrides[folderName]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let workFolders = buildWorkFolders(
+                in: folderURL,
+                buildRootURL: buildRootURL,
+                titleID: (effectiveTID?.isEmpty == false ? effectiveTID : nil) ?? detectedTitleID
+            )
 
             let existing = previousByID[folderName]
             let isChecked = useSavedChecked ? savedChecked.contains(folderName) : (existing?.isSelected ?? false)
@@ -605,6 +626,37 @@ enum GameScanner {
             .appendingPathComponent("\(appName).app")
     }
 
+    /// Resolves built `.app` URLs by checking the active layout first, then `DMTitleID` across
+    /// both layouts, and finally falling back to the alternate layout by `appName`.
+    static func resolveBuiltAppURLs(
+        appName: String,
+        titleID: String?,
+        gamesRootURL: URL,
+        flatOutputLayout: Bool,
+        builtAppsByTitleID: [String: [URL]]
+    ) -> [URL] {
+        let exactApps = builtAppURLs(
+            forAppNames: [appName],
+            gamesRootURL: gamesRootURL,
+            flatOutputLayout: flatOutputLayout
+        )
+        if !exactApps.isEmpty {
+            return exactApps
+        }
+        if let tid = titleID?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+           !tid.isEmpty,
+           let byTitleID = builtAppsByTitleID[tid],
+           !byTitleID.isEmpty
+        {
+            return byTitleID
+        }
+        return builtAppURLs(
+            forAppNames: [appName],
+            gamesRootURL: gamesRootURL,
+            flatOutputLayout: !flatOutputLayout
+        )
+    }
+
     static func readBuildInfo(for appNames: [String], gamesRootURL: URL, flatOutputLayout: Bool = false) -> [BuildArtifactInfo] {
         appNames.compactMap { appName in
             let appURL = builtAppURL(for: appName, gamesRootURL: gamesRootURL, flatOutputLayout: flatOutputLayout)
@@ -932,23 +984,51 @@ enum GameScanner {
         }
     }
 
-    static func buildWorkFolders(in folderURL: URL) -> [URL] {
+    static func buildWorkFolders(
+        in folderURL: URL,
+        buildRootURL: URL? = nil,
+        titleID: String? = nil
+    ) -> [URL] {
         let fm = FileManager.default
-        guard let contents = try? fm.contentsOfDirectory(
+        var results: [URL] = []
+
+        if let contents = try? fm.contentsOfDirectory(
             at: folderURL,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
-        ) else {
-            return []
+        ) {
+            results.append(contentsOf: contents.filter { url in
+                let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                let name = url.lastPathComponent
+                if isDir {
+                    return name.hasSuffix("_build") || name.hasSuffix("_survey")
+                }
+                return name.hasSuffix(".app.key")
+            })
         }
-        return contents.filter { url in
-            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            let name = url.lastPathComponent
-            if isDir {
-                return name.hasSuffix("_build") || name.hasSuffix("_survey")
-            }
-            return name.hasSuffix(".app.key")
+
+        if let buildRootURL,
+           buildRootURL.standardizedFileURL != folderURL.standardizedFileURL,
+           let trimmedTID = titleID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedTID.isEmpty,
+           let rootContents = try? fm.contentsOfDirectory(
+               at: buildRootURL,
+               includingPropertiesForKeys: [.isDirectoryKey],
+               options: [.skipsHiddenFiles]
+           )
+        {
+            let lowerTID = trimmedTID.lowercased()
+            let expectedBuild = "\(lowerTID)_build"
+            let expectedSurvey = "\(lowerTID)_survey"
+            results.append(contentsOf: rootContents.filter { url in
+                let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                guard isDir else { return false }
+                let lowerName = url.lastPathComponent.lowercased()
+                return lowerName == expectedBuild || lowerName == expectedSurvey
+            })
         }
+
+        return results
     }
 
     static func availableUpdateVersion(

@@ -7,7 +7,7 @@ struct LogPaneView: View {
 
     @AppStorage("logFontSize") private var logFontSize: Double = 11.5
     @AppStorage("logWrapLines") private var logWrapLines = true
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     @State private var logController = LogViewerController()
     @State private var showIssuesOnly = false
@@ -524,10 +524,10 @@ struct LogPaneView: View {
         switch action {
         case .openBuildToolsSettings:
             manager.requestedSettingsTab = "buildTools"
-            openSettings()
+            openWindow(id: "settings")
         case .openHealthCheck:
             manager.requestedSettingsTab = "healthCheck"
-            openSettings()
+            openWindow(id: "settings")
         case .cleanBuildFolders:
             manager.pendingCleanFoldersGame = game
         case .jumpToError:

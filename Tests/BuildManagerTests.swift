@@ -598,7 +598,105 @@ struct CustomBuildScriptTests {
         #expect(args.suffix(2) == ["--mac-sign", "nxnative-local"])
     }
 
-    @Test("Post-build work folder cleanup defaults to Keep and respects per-game overrides")
+    @Test("buildScriptArguments passes -o for .applications and .custom output modes")
+    @MainActor
+    func buildScriptArgumentsOutputDirectory() {
+        let gameFolder = URL(fileURLWithPath: "/tmp/TestGame")
+        let game = GameEntry(
+            id: "TestGame",
+            name: "TestGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: true
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        // .applications mode uses flat layout (/Applications)
+        manager.outputMode = .applications
+        let appArgs = manager.buildScriptArguments(for: game)
+        if let flagIdx = appArgs.firstIndex(of: "-o"), flagIdx + 1 < appArgs.count {
+            #expect(appArgs[flagIdx + 1] == BuildManager.defaultGamesRootPath)
+        } else {
+            Issue.record("Expected -o flag in .applications buildScriptArguments")
+        }
+
+        // .custom mode with custom folder uses nested layout (<root>/<appName>) by default
+        manager.outputMode = .custom
+        manager.customGamesRootPath = "/tmp/CustomOutput"
+        #expect(manager.customOutputFlatLayout == false)
+        #expect(manager.useFlatOutputLayout == false)
+        let customArgs = manager.buildScriptArguments(for: game)
+        if let flagIdx = customArgs.firstIndex(of: "-o"), flagIdx + 1 < customArgs.count {
+            #expect(customArgs[flagIdx + 1] == "/tmp/CustomOutput/TestGame")
+        } else {
+            Issue.record("Expected -o flag in .custom buildScriptArguments")
+        }
+
+        // .custom mode with customOutputFlatLayout enabled uses flat layout (<root>)
+        manager.customOutputFlatLayout = true
+        #expect(manager.useFlatOutputLayout == true)
+        let customFlatEnabledArgs = manager.buildScriptArguments(for: game)
+        if let flagIdx = customFlatEnabledArgs.firstIndex(of: "-o"), flagIdx + 1 < customFlatEnabledArgs.count {
+            #expect(customFlatEnabledArgs[flagIdx + 1] == "/tmp/CustomOutput")
+        } else {
+            Issue.record("Expected -o flag in .custom flat layout buildScriptArguments")
+        }
+
+        // resetPathsToDefaults resets customOutputFlatLayout to false
+        manager.resetPathsToDefaults()
+        #expect(manager.customOutputFlatLayout == false)
+        #expect(manager.outputMode == .applications)
+
+        // .custom mode pointing to /Applications falls back to flat layout even when customOutputFlatLayout is false
+        manager.outputMode = .custom
+        manager.customGamesRootPath = BuildManager.defaultGamesRootPath
+        #expect(manager.useFlatOutputLayout == true)
+        let customFlatArgs = manager.buildScriptArguments(for: game)
+        if let flagIdx = customFlatArgs.firstIndex(of: "-o"), flagIdx + 1 < customFlatArgs.count {
+            #expect(customFlatArgs[flagIdx + 1] == BuildManager.defaultGamesRootPath)
+        } else {
+            Issue.record("Expected -o flag in .custom (/Applications) buildScriptArguments")
+        }
+    }
+
+    @Test("buildScriptArguments includes --build-root only when buildRootMode is .custom with non-empty path")
+    @MainActor
+    func buildScriptArgumentsBuildRoot() {
+        let gameFolder = URL(fileURLWithPath: "/tmp/BuildRootTestGame")
+        let game = GameEntry(
+            id: "BuildRootTestGame",
+            name: "BuildRootTestGame",
+            folderURL: gameFolder,
+            sourcePackages: [],
+            hasSwitch2Source: true
+        )
+        let manager = BuildManager(previewGames: [game])
+
+        #expect(manager.buildRootMode == .insideSource)
+        #expect(manager.customBuildRootURL == nil)
+        #expect(!manager.buildScriptArguments(for: game).contains("--build-root"))
+
+        manager.buildRootMode = .custom
+        manager.customBuildRootPath = "   "
+        #expect(manager.customBuildRootURL == nil)
+        #expect(!manager.buildScriptArguments(for: game).contains("--build-root"))
+
+        manager.customBuildRootPath = "  /tmp/FastSSDBuildRoot  "
+        #expect(manager.customBuildRootURL?.path == "/tmp/FastSSDBuildRoot")
+        let args = manager.buildScriptArguments(for: game)
+        if let flagIdx = args.firstIndex(of: "--build-root"), flagIdx + 1 < args.count {
+            #expect(args[flagIdx + 1] == "/tmp/FastSSDBuildRoot")
+        } else {
+            Issue.record("Expected --build-root flag in .custom buildScriptArguments")
+        }
+
+        manager.resetPathsToDefaults()
+        #expect(manager.buildRootMode == .insideSource)
+        #expect(manager.customBuildRootPath == BuildManager.defaultCustomBuildRootPath)
+        #expect(manager.customBuildRootURL == nil)
+    }
+
+    @Test("Work folder retention policy defaults to Keep All, supports shader cache only, and respects overrides")
     @MainActor
     func postBuildCleanupPolicyAndOverrides() {
         let game = GameEntry(
@@ -606,29 +704,51 @@ struct CustomBuildScriptTests {
             name: "CleanupTestGame",
             folderURL: URL(fileURLWithPath: "/tmp/CleanupTestGame"),
             sourcePackages: [],
-            hasSwitch2Source: false
+            hasSwitch2Source: true
         )
         let manager = BuildManager(previewGames: [game])
 
-        #expect(manager.deleteWorkFoldersAfterBuild == false)
+        #expect(manager.workFolderRetentionPolicy == .keepAll)
         #expect(manager.workFolderCleanupOverride(for: game.id) == .useDefault)
-        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == false)
+        #expect(manager.effectiveWorkFolderRetentionPolicy(for: game) == .keepAll)
+        #expect(!manager.buildScriptArguments(for: game).contains("--no-keep-extracted"))
 
-        manager.setWorkFolderCleanupOverride(.delete, for: game.id)
-        #expect(manager.workFolderCleanupOverride(for: game.id) == .delete)
-        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == true)
+        manager.setWorkFolderCleanupOverride(.keepShaderCacheOnly, for: game.id)
+        #expect(manager.workFolderCleanupOverride(for: game.id) == .keepShaderCacheOnly)
+        #expect(manager.effectiveWorkFolderRetentionPolicy(for: game) == .keepShaderCacheOnly)
+        #expect(manager.buildScriptArguments(for: game).contains("--no-keep-extracted"))
 
-        manager.deleteWorkFoldersAfterBuild = true
+        manager.setWorkFolderCleanupOverride(.deleteAll, for: game.id)
+        #expect(manager.effectiveWorkFolderRetentionPolicy(for: game) == .deleteAll)
+        #expect(!manager.buildScriptArguments(for: game).contains("--no-keep-extracted"))
+
+        manager.workFolderRetentionPolicy = .keepShaderCacheOnly
         manager.setWorkFolderCleanupOverride(.useDefault, for: game.id)
-        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == true)
+        #expect(manager.effectiveWorkFolderRetentionPolicy(for: game) == .keepShaderCacheOnly)
+        #expect(manager.buildScriptArguments(for: game).contains("--no-keep-extracted"))
 
-        manager.setWorkFolderCleanupOverride(.keep, for: game.id)
-        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == false)
+        manager.setWorkFolderCleanupOverride(.keepAll, for: game.id)
+        #expect(manager.effectiveWorkFolderRetentionPolicy(for: game) == .keepAll)
+        #expect(!manager.buildScriptArguments(for: game).contains("--no-keep-extracted"))
+
+        // Legacy override values ("keep", "delete") migrate cleanly
+        manager.workFolderCleanupOverrides[game.id] = "keep"
+        #expect(manager.workFolderCleanupOverride(for: game.id) == .keepAll)
+        manager.workFolderCleanupOverrides[game.id] = "delete"
+        #expect(manager.workFolderCleanupOverride(for: game.id) == .deleteAll)
 
         manager.resetPathsToDefaults()
-        #expect(manager.deleteWorkFoldersAfterBuild == false)
+        #expect(manager.workFolderRetentionPolicy == .keepAll)
         #expect(manager.workFolderCleanupOverride(for: game.id) == .useDefault)
-        #expect(manager.effectiveDeleteWorkFoldersAfterBuild(for: game) == false)
+        #expect(manager.effectiveWorkFolderRetentionPolicy(for: game) == .keepAll)
+    }
+
+    @Test("WorkFolderRetentionPolicy migrates legacy deleteWorkFoldersAfterBuild boolean")
+    func workFolderRetentionPolicyMigration() {
+        #expect(WorkFolderRetentionPolicy.migrated(from: nil, legacyDeleteAll: false) == .keepAll)
+        #expect(WorkFolderRetentionPolicy.migrated(from: nil, legacyDeleteAll: true) == .deleteAll)
+        #expect(WorkFolderRetentionPolicy.migrated(from: "keepShaderCacheOnly", legacyDeleteAll: true) == .keepShaderCacheOnly)
+        #expect(WorkFolderRetentionPolicy.migrated(from: "unknown", legacyDeleteAll: true) == .deleteAll)
     }
 
     @Test("removeWorkFolders deletes folders and reports freed bytes")
@@ -848,6 +968,40 @@ struct CustomBuildScriptTests {
         #expect(outputOnly.first?.roleLabel == "Output")
     }
 
+    @Test("resolveAvailableVolumeBytes falls back past zero importantUsage on SMB and local volumes")
+    func resolveAvailableVolumeBytesFallback() {
+        // Local APFS prefers importantUsage when > 0
+        #expect(BuildManager.resolveAvailableVolumeBytes(
+            isLocal: true,
+            importantUsageBytes: 500,
+            availableCapacityBytes: 300,
+            fileSystemFreeBytes: 200
+        ) == 500)
+
+        // Local volume with 0 importantUsage falls back to standard capacity
+        #expect(BuildManager.resolveAvailableVolumeBytes(
+            isLocal: true,
+            importantUsageBytes: 0,
+            availableCapacityBytes: 300,
+            fileSystemFreeBytes: 200
+        ) == 300)
+
+        // Non-local (SMB) volume skips importantUsage even if non-zero, and falls back to fileSystemFreeBytes if standard is 0/nil
+        #expect(BuildManager.resolveAvailableVolumeBytes(
+            isLocal: false,
+            importantUsageBytes: 500,
+            availableCapacityBytes: 0,
+            fileSystemFreeBytes: 1_000_000
+        ) == 1_000_000)
+
+        #expect(BuildManager.resolveAvailableVolumeBytes(
+            isLocal: false,
+            importantUsageBytes: nil,
+            availableCapacityBytes: 750_000,
+            fileSystemFreeBytes: 600_000
+        ) == 750_000)
+    }
+
     @Test("retryAllIncompleteQueueItems re-queues failed, cancelled, and stopped items in place")
     @MainActor
     func retryAllIncompleteQueueItems() {
@@ -883,5 +1037,22 @@ struct CustomBuildScriptTests {
         #expect(manager.games[2].status == .queued)
         #expect(manager.games[3].status == .queued)
         #expect(!manager.hasRetryableQueueItems)
+    }
+
+    @Test("autoReconnectNetworkDrives defaults to false, resets cleanly, and bookmarks only mounted /Volumes paths")
+    @MainActor
+    func volumeBookmarkAndReconnectDefaults() {
+        let manager = BuildManager(previewGames: [])
+        #expect(manager.autoReconnectNetworkDrives == false)
+        #expect(manager.volumeBookmarks.isEmpty)
+
+        // Non-/Volumes and unmounted /Volumes paths are not bookmarked
+        manager.captureVolumeBookmarkIfNeeded(for: "/tmp")
+        manager.captureVolumeBookmarkIfNeeded(for: "/Volumes/UnmountedTestVolume_\(UUID().uuidString)")
+        #expect(manager.volumeBookmarks.isEmpty)
+
+        manager.autoReconnectNetworkDrives = true
+        manager.resetPathsToDefaults()
+        #expect(manager.autoReconnectNetworkDrives == false)
     }
 }

@@ -60,6 +60,7 @@ final class BuildManager {
     private var toastDismissTask: Task<Void, Never>?
     var preflightChecks: [PreflightCheckItem] = []
     var isRunningPreflight: Bool = false
+    var isReconnectingVolumes: Bool = false
     var lastPreflightCheckDate: Date?
     var isRepairingEnvironment: Bool = false
     var repairLogs: [String] = []
@@ -81,6 +82,7 @@ final class BuildManager {
 
     static let defaultGamesRootPath = "/Applications"
     static let defaultCustomGamesRootPath = ""
+    static let defaultCustomBuildRootPath = ""
     static let defaultSourcesPath = ""
     static let defaultExtraPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin"
     static let defaultNXNativeRepoPath = ""
@@ -90,6 +92,9 @@ final class BuildManager {
     private enum DefaultsKey {
         static let outputMode = "outputMode"
         static let gamesRootPath = "gamesRootPath"
+        static let customOutputFlatLayout = "customOutputFlatLayout"
+        static let buildRootMode = "buildRootMode"
+        static let customBuildRootPath = "customBuildRootPath"
         static let sourcesPath = "sourcesPath"
         static let extraPath = "extraPath"
         static let nxnativeRepoPath = "nxnativeRepoPath"
@@ -98,10 +103,13 @@ final class BuildManager {
         static let titleIDOverrides = "titleIDOverrides"
         static let appNameOverrides = "appNameOverrides"
         static let deleteWorkFoldersAfterBuild = "deleteWorkFoldersAfterBuild"
+        static let workFolderRetentionPolicy = "workFolderRetentionPolicy"
         static let workFolderCleanupOverrides = "workFolderCleanupOverrides"
         static let checkedGameIDs = "checkedGameIDs"
         static let lastSelectedGameID = "lastSelectedGameID"
         static let pendingQueueGameIDs = "pendingQueueGameIDs"
+        static let volumeBookmarks = "volumeBookmarks"
+        static let autoReconnectNetworkDrives = "autoReconnectNetworkDrives"
     }
 
     var outputMode: BuildOutputMode {
@@ -116,7 +124,36 @@ final class BuildManager {
     var customGamesRootPath: String {
         didSet {
             UserDefaults.standard.set(customGamesRootPath, forKey: DefaultsKey.gamesRootPath)
+            captureVolumeBookmarkIfNeeded(for: customGamesRootPath)
             if !isBuilding, outputMode == .custom {
+                loadGames()
+            }
+        }
+    }
+
+    var customOutputFlatLayout: Bool {
+        didSet {
+            UserDefaults.standard.set(customOutputFlatLayout, forKey: DefaultsKey.customOutputFlatLayout)
+            if !isBuilding, outputMode == .custom {
+                loadGames()
+            }
+        }
+    }
+
+    var buildRootMode: BuildRootMode {
+        didSet {
+            UserDefaults.standard.set(buildRootMode.rawValue, forKey: DefaultsKey.buildRootMode)
+            if !isBuilding {
+                loadGames()
+            }
+        }
+    }
+
+    var customBuildRootPath: String {
+        didSet {
+            UserDefaults.standard.set(customBuildRootPath, forKey: DefaultsKey.customBuildRootPath)
+            captureVolumeBookmarkIfNeeded(for: customBuildRootPath)
+            if !isBuilding, buildRootMode == .custom {
                 loadGames()
             }
         }
@@ -125,9 +162,22 @@ final class BuildManager {
     var sourcesPath: String {
         didSet {
             UserDefaults.standard.set(sourcesPath, forKey: DefaultsKey.sourcesPath)
+            captureVolumeBookmarkIfNeeded(for: sourcesPath)
             if !isBuilding {
                 loadGames()
             }
+        }
+    }
+
+    var volumeBookmarks: [String: Data] {
+        didSet {
+            UserDefaults.standard.set(volumeBookmarks, forKey: DefaultsKey.volumeBookmarks)
+        }
+    }
+
+    var autoReconnectNetworkDrives: Bool {
+        didSet {
+            UserDefaults.standard.set(autoReconnectNetworkDrives, forKey: DefaultsKey.autoReconnectNetworkDrives)
         }
     }
 
@@ -167,9 +217,9 @@ final class BuildManager {
         }
     }
 
-    var deleteWorkFoldersAfterBuild: Bool {
+    var workFolderRetentionPolicy: WorkFolderRetentionPolicy {
         didSet {
-            UserDefaults.standard.set(deleteWorkFoldersAfterBuild, forKey: DefaultsKey.deleteWorkFoldersAfterBuild)
+            UserDefaults.standard.set(workFolderRetentionPolicy.rawValue, forKey: DefaultsKey.workFolderRetentionPolicy)
         }
     }
 
@@ -190,7 +240,16 @@ final class BuildManager {
     }
 
     var useFlatOutputLayout: Bool {
-        outputMode == .applications || gamesRootURL.standardizedFileURL.path == Self.defaultGamesRootPath
+        outputMode == .applications
+            || customOutputFlatLayout
+            || gamesRootURL.standardizedFileURL.path == Self.defaultGamesRootPath
+    }
+
+    var customBuildRootURL: URL? {
+        guard buildRootMode == .custom else { return nil }
+        let trimmed = customBuildRootPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return URL(fileURLWithPath: trimmed)
     }
 
     var sourcesURL: URL {
@@ -260,6 +319,15 @@ final class BuildManager {
             outputMode = .applications
             customGamesRootPath = savedCustomPath ?? Self.defaultCustomGamesRootPath
         }
+        customOutputFlatLayout = defaults.bool(forKey: DefaultsKey.customOutputFlatLayout)
+        if let rawBuildRootMode = defaults.string(forKey: DefaultsKey.buildRootMode),
+           let mode = BuildRootMode(rawValue: rawBuildRootMode)
+        {
+            buildRootMode = mode
+        } else {
+            buildRootMode = .insideSource
+        }
+        customBuildRootPath = defaults.string(forKey: DefaultsKey.customBuildRootPath) ?? Self.defaultCustomBuildRootPath
         sourcesPath = defaults.string(forKey: DefaultsKey.sourcesPath) ?? Self.defaultSourcesPath
         extraPath = defaults.string(forKey: DefaultsKey.extraPath) ?? Self.defaultExtraPath
         let savedRepo = defaults.string(forKey: DefaultsKey.nxnativeRepoPath)
@@ -282,8 +350,13 @@ final class BuildManager {
         macSignIdentity = defaults.string(forKey: DefaultsKey.macSignIdentity) ?? Self.defaultMacSignIdentity
         titleIDOverrides = (defaults.dictionary(forKey: DefaultsKey.titleIDOverrides) as? [String: String]) ?? [:]
         appNameOverrides = (defaults.dictionary(forKey: DefaultsKey.appNameOverrides) as? [String: String]) ?? [:]
-        deleteWorkFoldersAfterBuild = defaults.bool(forKey: DefaultsKey.deleteWorkFoldersAfterBuild)
+        workFolderRetentionPolicy = WorkFolderRetentionPolicy.migrated(
+            from: defaults.string(forKey: DefaultsKey.workFolderRetentionPolicy),
+            legacyDeleteAll: defaults.bool(forKey: DefaultsKey.deleteWorkFoldersAfterBuild)
+        )
         workFolderCleanupOverrides = (defaults.dictionary(forKey: DefaultsKey.workFolderCleanupOverrides) as? [String: String]) ?? [:]
+        volumeBookmarks = (defaults.dictionary(forKey: DefaultsKey.volumeBookmarks) as? [String: Data]) ?? [:]
+        autoReconnectNetworkDrives = defaults.bool(forKey: DefaultsKey.autoReconnectNetworkDrives)
         selectedGameID = defaults.string(forKey: DefaultsKey.lastSelectedGameID)
         let savedPending = defaults.stringArray(forKey: DefaultsKey.pendingQueueGameIDs) ?? []
         pendingRestoreQueueIDs = savedPending
@@ -293,7 +366,16 @@ final class BuildManager {
             nxnativeRepoPath: nxnativeRepoPath
         )
         loadMetadataCache()
-        loadGames()
+        captureVolumeBookmarkIfNeeded(for: sourcesPath)
+        captureVolumeBookmarkIfNeeded(for: customGamesRootPath)
+        captureVolumeBookmarkIfNeeded(for: customBuildRootPath)
+        if autoReconnectNetworkDrives, hasUnmountedBookmarkedVolume {
+            Task { [weak self] in
+                await self?.reconnectVolumes(interactive: false)
+            }
+        } else {
+            loadGames()
+        }
         requestNotificationPermission()
     }
 
@@ -306,6 +388,9 @@ final class BuildManager {
         ) {
             outputMode = .applications
             customGamesRootPath = Self.defaultCustomGamesRootPath
+            customOutputFlatLayout = false
+            buildRootMode = .insideSource
+            customBuildRootPath = Self.defaultCustomBuildRootPath
             sourcesPath = Self.defaultSourcesPath
             extraPath = Self.defaultExtraPath
             nxnativeRepoPath = Self.defaultNXNativeRepoPath
@@ -313,8 +398,10 @@ final class BuildManager {
             macSignIdentity = Self.defaultMacSignIdentity
             titleIDOverrides = [:]
             appNameOverrides = [:]
-            deleteWorkFoldersAfterBuild = false
+            workFolderRetentionPolicy = .keepAll
             workFolderCleanupOverrides = [:]
+            volumeBookmarks = [:]
+            autoReconnectNetworkDrives = false
             games = previewGames
             queueItems = previewQueue
             self.isBuilding = isBuilding
@@ -446,13 +533,17 @@ final class BuildManager {
     func resetPathsToDefaults() {
         outputMode = .applications
         customGamesRootPath = Self.defaultCustomGamesRootPath
+        customOutputFlatLayout = false
+        buildRootMode = .insideSource
+        customBuildRootPath = Self.defaultCustomBuildRootPath
         sourcesPath = Self.defaultSourcesPath
         extraPath = Self.defaultExtraPath
         nxnativeRepoPath = Self.defaultNXNativeRepoPath
         prodKeysPath = Self.defaultProdKeysPath
         macSignIdentity = Self.defaultMacSignIdentity
-        deleteWorkFoldersAfterBuild = false
+        workFolderRetentionPolicy = .keepAll
         workFolderCleanupOverrides = [:]
+        autoReconnectNetworkDrives = false
         runPreflightChecks()
         refreshNXNativeRepoStatus()
     }
@@ -462,7 +553,10 @@ final class BuildManager {
             sourcesPath: sourcesPath,
             nxnativeRepoPath: nxnativeRepoPath,
             prodKeysPath: prodKeysPath,
-            extraPath: extraPath
+            extraPath: extraPath,
+            gamesRootPath: gamesRootURL.path,
+            buildRootMode: buildRootMode,
+            customBuildRootPath: customBuildRootPath
         )
         isRunningPreflight = true
         Task { [weak self] in
@@ -615,7 +709,7 @@ final class BuildManager {
 
     func workFolderCleanupOverride(for gameID: String) -> PostBuildCleanupPolicy {
         guard let raw = workFolderCleanupOverrides[gameID],
-              let policy = PostBuildCleanupPolicy(rawValue: raw)
+              let policy = PostBuildCleanupPolicy(legacyOrRawValue: raw)
         else {
             return .useDefault
         }
@@ -630,14 +724,16 @@ final class BuildManager {
         }
     }
 
-    func effectiveDeleteWorkFoldersAfterBuild(for game: GameEntry) -> Bool {
+    func effectiveWorkFolderRetentionPolicy(for game: GameEntry) -> WorkFolderRetentionPolicy {
         switch workFolderCleanupOverride(for: game.id) {
         case .useDefault:
-            deleteWorkFoldersAfterBuild
-        case .keep:
-            false
-        case .delete:
-            true
+            workFolderRetentionPolicy
+        case .keepAll:
+            .keepAll
+        case .keepShaderCacheOnly:
+            .keepShaderCacheOnly
+        case .deleteAll:
+            .deleteAll
         }
     }
 
@@ -770,8 +866,10 @@ final class BuildManager {
         let sourcesURL = sourcesURL
         let gamesRootURL = gamesRootURL
         let flatOutputLayout = useFlatOutputLayout
+        let buildRootURL = customBuildRootURL
         let metadataCache = metadataCache
         let appNameOverrides = appNameOverrides
+        let titleIDOverrides = titleIDOverrides
         let savedChecked = Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.checkedGameIDs) ?? [])
         let previousByID = Dictionary(uniqueKeysWithValues: games.map {
             ($0.id, GameScanner.ExistingGameState(
@@ -790,8 +888,10 @@ final class BuildManager {
                     sourcesURL: sourcesURL,
                     gamesRootURL: gamesRootURL,
                     flatOutputLayout: flatOutputLayout,
+                    buildRootURL: buildRootURL,
                     metadataCache: metadataCache,
                     appNameOverrides: appNameOverrides,
+                    titleIDOverrides: titleIDOverrides,
                     previousByID: previousByID,
                     savedChecked: savedChecked,
                     useSavedChecked: useSavedChecked
@@ -890,7 +990,9 @@ final class BuildManager {
                     let updatedCache = metadataCache
                     let gamesRoot = gamesRootURL
                     let flatOutputLayout = useFlatOutputLayout
+                    let buildRootURL = customBuildRootURL
                     let appNameOverrides = appNameOverrides
+                    let titleIDOverrides = titleIDOverrides
                     let previousByID = Dictionary(uniqueKeysWithValues: games.map {
                         ($0.id, GameScanner.ExistingGameState(
                             isSelected: $0.isSelected,
@@ -908,7 +1010,9 @@ final class BuildManager {
                             metadataCache: updatedCache,
                             gamesRootURL: gamesRoot,
                             flatOutputLayout: flatOutputLayout,
+                            buildRootURL: buildRootURL,
                             appNameOverrides: appNameOverrides,
+                            titleIDOverrides: titleIDOverrides,
                             previousByID: previousByID
                         )
                     }.value
@@ -934,26 +1038,23 @@ final class BuildManager {
         let titleID = effectiveTitleID(for: game)?.uppercased()
         let gamesRoot = gamesRootURL
         let flatOutputLayout = useFlatOutputLayout
+        let buildRootURL = customBuildRootURL
         let folderURL = game.folderURL
         let sourcePackages = game.sourcePackages
 
         let refreshed = await Task.detached(priority: .userInitiated) {
-            let exactApps = GameScanner.builtAppURLs(
-                forAppNames: [appName],
+            let appsByTitleID = titleID != nil ? GameScanner.builtAppsByTitleID(in: gamesRoot) : [:]
+            let matchedApps = GameScanner.resolveBuiltAppURLs(
+                appName: appName,
+                titleID: titleID,
                 gamesRootURL: gamesRoot,
-                flatOutputLayout: flatOutputLayout
+                flatOutputLayout: flatOutputLayout,
+                builtAppsByTitleID: appsByTitleID
             )
-            let matchedApps: [URL] = if !exactApps.isEmpty {
-                exactApps
-            } else if let titleID {
-                GameScanner.builtAppsByTitleID(in: gamesRoot)[titleID] ?? []
-            } else {
-                []
-            }
             let info = matchedApps.compactMap {
                 GameScanner.readBuildArtifactInfo(at: $0, fallbackAppName: appName)?.info
             }
-            let folders = GameScanner.buildWorkFolders(in: folderURL)
+            let folders = GameScanner.buildWorkFolders(in: folderURL, buildRootURL: buildRootURL, titleID: titleID)
             let updateVer = GameScanner.availableUpdateVersion(for: info, sourcePackages: sourcePackages, folderURL: folderURL)
             return (info, matchedApps, folders, updateVer)
         }.value
@@ -994,8 +1095,9 @@ final class BuildManager {
     }
 
     func cleanAllBuildFolders() {
-        let targets: [(id: String, folderURL: URL, folders: [URL])] = games.compactMap { game in
-            game.workFolders.isEmpty ? nil : (game.id, game.folderURL, game.workFolders)
+        let buildRootURL = customBuildRootURL
+        let targets: [(id: String, folderURL: URL, titleID: String?, folders: [URL])] = games.compactMap { game in
+            game.workFolders.isEmpty ? nil : (game.id, game.folderURL, effectiveTitleID(for: game), game.workFolders)
         }
         guard !targets.isEmpty else { return }
 
@@ -1010,7 +1112,11 @@ final class BuildManager {
                 deletedCount += result.removed.count
                 failedCount += result.errors.count
                 totalFreedBytes += result.freedBytes
-                remainingByID[target.id] = GameScanner.buildWorkFolders(in: target.folderURL)
+                remainingByID[target.id] = GameScanner.buildWorkFolders(
+                    in: target.folderURL,
+                    buildRootURL: buildRootURL,
+                    titleID: target.titleID
+                )
             }
 
             await MainActor.run { [weak self, deletedCount, failedCount, totalFreedBytes, remainingByID] in
@@ -1473,6 +1579,89 @@ final class BuildManager {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    func openNetworkInFinder() {
+        let networkURL = URL(fileURLWithPath: "/Network")
+        if !NSWorkspace.shared.open(networkURL) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/Volumes"))
+        }
+    }
+
+    func hasVolumeBookmark(for url: URL) -> Bool {
+        volumeBookmarks[url.standardizedFileURL.path] != nil
+    }
+
+    private var hasUnmountedBookmarkedVolume: Bool {
+        let candidateURLs = [sourcesURL, gamesRootURL, customBuildRootURL].compactMap(\.self)
+        return candidateURLs.contains { url in
+            PreflightChecker.unmountedVolumeName(for: url) != nil && hasVolumeBookmark(for: url)
+        }
+    }
+
+    func captureVolumeBookmarkIfNeeded(for rawPath: String) {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let url = URL(fileURLWithPath: trimmed).standardizedFileURL
+        guard url.path.hasPrefix("/Volumes/"),
+              PreflightChecker.unmountedVolumeName(for: url) == nil,
+              FileManager.default.fileExists(atPath: url.path),
+              let data = try? url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+        else {
+            return
+        }
+        volumeBookmarks[url.path] = data
+    }
+
+    func reconnectVolumes(interactive: Bool = true) async {
+        guard !isReconnectingVolumes else { return }
+        let candidateURLs = [sourcesURL, gamesRootURL, customBuildRootURL].compactMap(\.self)
+        let targets: [(String, Data)] = candidateURLs.compactMap { url in
+            let path = url.standardizedFileURL.path
+            guard PreflightChecker.unmountedVolumeName(for: url) != nil,
+                  let data = volumeBookmarks[path]
+            else {
+                return nil
+            }
+            return (path, data)
+        }
+        guard !targets.isEmpty else {
+            loadGames()
+            runPreflightChecks()
+            return
+        }
+
+        isReconnectingVolumes = true
+        let refreshedBookmarks = await Task.detached(priority: .userInitiated) {
+            var updated: [String: Data] = [:]
+            let options: URL.BookmarkResolutionOptions = interactive ? [] : [.withoutUI]
+            for (path, data) in targets {
+                var isStale = false
+                if let resolved = try? URL(
+                       resolvingBookmarkData: data,
+                       options: options,
+                       relativeTo: nil,
+                       bookmarkDataIsStale: &isStale
+                   ),
+                   isStale,
+                   let fresh = try? resolved.bookmarkData(
+                       options: [.minimalBookmark],
+                       includingResourceValuesForKeys: nil,
+                       relativeTo: nil
+                   )
+                {
+                    updated[path] = fresh
+                }
+            }
+            return updated
+        }.value
+
+        for (path, freshData) in refreshedBookmarks {
+            volumeBookmarks[path] = freshData
+        }
+        isReconnectingVolumes = false
+        loadGames()
+        runPreflightChecks()
+    }
+
     func envFileURL(for titleID: String, baseDirectory: URL? = nil) -> URL? {
         let trimmed = titleID.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !trimmed.isEmpty, let root = baseDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("nxnative", isDirectory: true) else {
@@ -1630,10 +1819,16 @@ final class BuildManager {
         let folders = game.workFolders
         guard !folders.isEmpty else { return }
         let gameID = game.id
+        let buildRootURL = customBuildRootURL
+        let titleID = effectiveTitleID(for: game)
 
         Task.detached(priority: .userInitiated) { [weak self] in
             let result = Self.removeWorkFolders(folders)
-            let remainingFolders = GameScanner.buildWorkFolders(in: game.folderURL)
+            let remainingFolders = GameScanner.buildWorkFolders(
+                in: game.folderURL,
+                buildRootURL: buildRootURL,
+                titleID: titleID
+            )
 
             await MainActor.run { [weak self, result, remainingFolders] in
                 guard let self else { return }
@@ -1730,6 +1925,24 @@ final class BuildManager {
         return Self.volumeSpaceInfo(sourcesURL: sourcesURL, outputURL: gamesRootURL)
     }
 
+    nonisolated static func resolveAvailableVolumeBytes(
+        isLocal: Bool,
+        importantUsageBytes: Int64?,
+        availableCapacityBytes: Int64?,
+        fileSystemFreeBytes: @autoclosure () -> Int64?
+    ) -> Int64 {
+        if isLocal, let important = importantUsageBytes, important > 0 {
+            return important
+        }
+        if let standard = availableCapacityBytes, standard > 0 {
+            return standard
+        }
+        if let fsFree = fileSystemFreeBytes(), fsFree > 0 {
+            return fsFree
+        }
+        return 0
+    }
+
     nonisolated static func volumeSpaceInfo(sourcesURL: URL?, outputURL: URL) -> [VolumeSpaceInfo] {
         let keys: Set<URLResourceKey> = [
             .volumeURLKey,
@@ -1739,6 +1952,7 @@ final class BuildManager {
             .volumeAvailableCapacityKey,
             .volumeIsInternalKey,
             .volumeIsRemovableKey,
+            .volumeIsLocalKey,
         ]
 
         struct Probe {
@@ -1749,6 +1963,22 @@ final class BuildManager {
             let availableBytes: Int64
             let totalBytes: Int64
             let isExternal: Bool
+        }
+
+        func fileSystemFreeBytes(at path: String) -> Int64? {
+            if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: path),
+               let freeSize = (attrs[.systemFreeSize] as? NSNumber)?.int64Value,
+               freeSize > 0
+            {
+                return freeSize
+            }
+            var fsStats = statfs()
+            if statfs(path, &fsStats) == 0 {
+                let freeBlocks = Int64(fsStats.f_bavail)
+                let blockSize = Int64(fsStats.f_bsize)
+                return freeBlocks > 0 && blockSize > 0 ? freeBlocks * blockSize : nil
+            }
+            return nil
         }
 
         func probeVolume(for url: URL, role: String) -> Probe? {
@@ -1767,12 +1997,18 @@ final class BuildManager {
             else {
                 return nil
             }
-            let available = values.volumeAvailableCapacityForImportantUsage
-                ?? values.volumeAvailableCapacity.map(Int64.init)
-                ?? 0
+            let isLocal = values.volumeIsLocal ?? true
+            let available = resolveAvailableVolumeBytes(
+                isLocal: isLocal,
+                importantUsageBytes: values.volumeAvailableCapacityForImportantUsage,
+                availableCapacityBytes: values.volumeAvailableCapacity.map(Int64.init),
+                fileSystemFreeBytes: fileSystemFreeBytes(at: targetURL.path)
+            )
             let volumeName = values.volumeName ?? targetURL.lastPathComponent
             let volumeID = values.volume?.standardizedFileURL.path ?? volumeName
-            let isExternal = (values.volumeIsInternal == false) || (values.volumeIsRemovable == true)
+            let isExternal = (values.volumeIsInternal == false)
+                || (values.volumeIsRemovable == true)
+                || (values.volumeIsLocal == false)
             return Probe(
                 role: role,
                 path: url.standardizedFileURL.path,
@@ -2011,11 +2247,19 @@ final class BuildManager {
                         queueItems[finishedQueueIdx].progress = 1.0
                         games[idx].status = .succeeded
                         appendLog("\n=== Finished \(activeName) (exit 0) in \(durationStr) ===\n\n", for: id)
-                        await deployBuiltApps(for: games[idx])
-                        if effectiveDeleteWorkFoldersAfterBuild(for: games[idx]) {
+                        if GameScanner.customBuildScriptURL(in: games[idx].folderURL) != nil {
+                            await deployBuiltApps(for: games[idx])
+                        }
+                        if effectiveWorkFolderRetentionPolicy(for: games[idx]) == .deleteAll {
                             let gameFolderURL = games[idx].folderURL
+                            let buildRootURL = customBuildRootURL
+                            let titleID = effectiveTitleID(for: games[idx])
                             let cleanup = await Task.detached(priority: .utility) {
-                                let folders = GameScanner.buildWorkFolders(in: gameFolderURL)
+                                let folders = GameScanner.buildWorkFolders(
+                                    in: gameFolderURL,
+                                    buildRootURL: buildRootURL,
+                                    titleID: titleID
+                                )
                                 guard !folders.isEmpty else {
                                     return (removed: [String](), errors: [String](), freedBytes: Int64(0))
                                 }
@@ -2326,6 +2570,15 @@ final class BuildManager {
         }.value
     }
 
+    /// Returns the parent directory where the built `.app` bundle should be placed.
+    func outputDirectoryURL(for game: GameEntry) -> URL {
+        GameScanner.builtAppURL(
+            for: effectiveAppName(for: game),
+            gamesRootURL: gamesRootURL,
+            flatOutputLayout: useFlatOutputLayout
+        ).deletingLastPathComponent()
+    }
+
     /// Builds CLI arguments passed to `scripts/build_ipa_from_nsp.py` for the given game.
     func buildScriptArguments(for game: GameEntry) -> [String] {
         var args: [String] = [
@@ -2347,6 +2600,15 @@ final class BuildManager {
         args.append("json")
         args.append("--app-name")
         args.append(effectiveAppName(for: game))
+        args.append("-o")
+        args.append(outputDirectoryURL(for: game).path)
+        if let buildRoot = customBuildRootURL {
+            args.append("--build-root")
+            args.append(buildRoot.path)
+        }
+        if effectiveWorkFolderRetentionPolicy(for: game) == .keepShaderCacheOnly {
+            args.append("--no-keep-extracted")
+        }
 
         if let iconURL = game.iconURL {
             let buildIconURL = GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
@@ -2384,6 +2646,41 @@ final class BuildManager {
             arguments = [customScriptURL.lastPathComponent]
             workingDirectory = game.folderURL
         } else {
+            let outputDir = outputDirectoryURL(for: game)
+            if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: outputDir) {
+                appendLog(
+                    "Error: Volume '\(unmountedVolume)' is not mounted for output folder \(outputDir.path). Connect or mount the drive before building.\n",
+                    for: gameID
+                )
+                return -1
+            }
+            do {
+                try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            } catch {
+                appendLog("Error: Failed to create output directory at \(outputDir.path): \(error.localizedDescription)\n", for: gameID)
+                return -1
+            }
+
+            if buildRootMode == .custom {
+                guard let buildRootDir = customBuildRootURL else {
+                    appendLog("Error: Intermediate Build Folder is set to Custom Folder, but no folder path is configured.\n", for: gameID)
+                    return -1
+                }
+                if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: buildRootDir) {
+                    appendLog(
+                        "Error: Volume '\(unmountedVolume)' is not mounted for intermediate build folder \(buildRootDir.path). Connect or mount the drive before building.\n",
+                        for: gameID
+                    )
+                    return -1
+                }
+                do {
+                    try FileManager.default.createDirectory(at: buildRootDir, withIntermediateDirectories: true)
+                } catch {
+                    appendLog("Error: Failed to create intermediate build folder at \(buildRootDir.path): \(error.localizedDescription)\n", for: gameID)
+                    return -1
+                }
+            }
+
             await refreshXcrunCache()
 
             let repoURL = nxnativeRepoURL

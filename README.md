@@ -117,9 +117,9 @@ No Xcode or build tools are required just to install and run **nxCompile**:
    xattr -cr "/Applications/nxCompile.app"
    ```
    _(Alternatively, open **System Settings → Privacy & Security** after attempting to launch and click **Open Anyway**.)_
-3. Open **nxCompile**, press **`⌘,`** to open **Settings**, and point it to your **Game Sources Folder**, **Build Output Location**, **[nxnative](https://github.com/seedds/nxnative)** checkout, and **`prod.keys`**.
+3. Open **nxCompile**, press **`⌘,`**, and point it to your **Game Sources Folder**, **Built Games Output**, **[nxnative](https://github.com/seedds/nxnative)** folder, and **`prod.keys`**.
 
-> **Note on Compiling Games:** While `nxCompile.app` runs out of the box on macOS 14.0+, the underlying `nxnative` build pipeline requires **Python 3**, **Xcode** (`xcodebuild`), a local **[nxnative](https://github.com/seedds/nxnative)** repository, and your **`prod.keys`** file to compile Switch games. Use the built-in **Diagnostics** tab in Settings to verify your setup—see [docs/HOWTO.md](docs/HOWTO.md) for details.
+> **Note on Compiling Games:** While `nxCompile.app` runs out of the box on macOS 14.0+, the underlying `nxnative` build pipeline requires **Python 3**, **Xcode** (`xcodebuild`), a local **[nxnative](https://github.com/seedds/nxnative)** repository, and your **`prod.keys`** file to compile Switch games. Use the built-in **Health Check** tab in Settings to verify your setup—see [docs/HOWTO.md](docs/HOWTO.md) for details.
 
 ### Build from Source
 

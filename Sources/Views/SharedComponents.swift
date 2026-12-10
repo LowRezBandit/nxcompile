@@ -306,7 +306,7 @@ struct DiskUsageBarView: View {
 
     private var segments: [Segment] {
         [
-            Segment(id: "built", label: "Built .apps", bytes: usage.builtBytes, color: Self.builtColor),
+            Segment(id: "built", label: "Built Games", bytes: usage.builtBytes, color: Self.builtColor),
             Segment(id: "sources", label: "Source Files", bytes: usage.sourceBytes, color: Self.sourceColor),
             Segment(id: "work", label: "Build Folders", bytes: usage.workBytes, color: Self.workColor),
         ]

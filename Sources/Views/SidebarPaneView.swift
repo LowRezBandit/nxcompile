@@ -4,6 +4,7 @@ import SwiftUI
 struct SidebarPaneView: View {
     @Bindable var manager: BuildManager
     @Binding var showCleanAllFoldersConfirm: Bool
+    @Environment(\.openWindow) private var openWindow
 
     @State private var searchText = ""
     @State private var sidebarFilter: SidebarFilter = .all
@@ -99,6 +100,11 @@ struct SidebarPaneView: View {
 
                 Divider()
 
+                if !unmountedTargetVolumes.isEmpty {
+                    unmountedDriveBanner
+                    Divider()
+                }
+
                 if !manager.games.isEmpty {
                     filterBar
                     Divider()
@@ -113,6 +119,67 @@ struct SidebarPaneView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var unmountedTargetVolumes: [(role: String, volumeName: String, url: URL)] {
+        var result: [(String, String, URL)] = []
+        if let vol = PreflightChecker.unmountedVolumeName(for: manager.gamesRootURL) {
+            result.append(("Output", vol, manager.gamesRootURL))
+        }
+        if let buildRootURL = manager.customBuildRootURL,
+           let vol = PreflightChecker.unmountedVolumeName(for: buildRootURL)
+        {
+            result.append(("Build", vol, buildRootURL))
+        }
+        return result
+    }
+
+    private var unmountedDriveBanner: some View {
+        let targets = unmountedTargetVolumes
+        let summary = targets.map { "\($0.role): '\($0.volumeName)'" }.joined(separator: ", ")
+        let hasBookmark = targets.contains { manager.hasVolumeBookmark(for: $0.url) }
+
+        return HStack(spacing: DesignSpacing.sm) {
+            Image(systemName: "externaldrive.badge.xmark")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+
+            Text("Drive not mounted (\(summary))")
+                .font(.caption.weight(.medium))
+                .lineLimit(2)
+
+            Spacer(minLength: DesignSpacing.sm)
+
+            if manager.isReconnectingVolumes {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                if hasBookmark {
+                    Button("Reconnect") {
+                        Task {
+                            await manager.reconnectVolumes(interactive: true)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                Button("Open Finder") {
+                    manager.openNetworkInFinder()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button("Settings…") {
+                    openWindow(id: "settings")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, DesignSpacing.md)
+        .padding(.vertical, DesignSpacing.sm)
+        .background(Color.orange.opacity(0.10))
     }
 
     private var filterBar: some View {
@@ -236,14 +303,58 @@ struct SidebarPaneView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if manager.isReconnectingVolumes {
+                VStack(spacing: DesignSpacing.sm) {
+                    ProgressView()
+                    Text("Reconnecting network drive…")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: manager.sourcesURL) {
+                ContentUnavailableView {
+                    Label("Volume '\(unmountedVolume)' Not Mounted", systemImage: "externaldrive.badge.xmark")
+                } description: {
+                    Text("Connect or mount '\(unmountedVolume)' to load games from \(manager.sourcesPath).")
+                } actions: {
+                    if manager.hasVolumeBookmark(for: manager.sourcesURL) {
+                        Button("Reconnect Drive") {
+                            Task {
+                                await manager.reconnectVolumes(interactive: true)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Retry Scan") {
+                            manager.loadGames()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                    Button("Open Network in Finder") {
+                        manager.openNetworkInFinder()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Configure Paths…") {
+                        openWindow(id: "settings")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView {
                     Label("No Games Found", systemImage: "folder.badge.questionmark")
                 } description: {
-                    Text(manager.sourcesPath)
+                    let trimmedPath = manager.sourcesPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Text(
+                        trimmedPath.isEmpty
+                            ? "Choose your Game Sources Folder in Settings to load your Switch library."
+                            : trimmedPath
+                    )
                 } actions: {
-                    SettingsLink {
-                        Text("Configure Paths…")
+                    Button("Configure Paths…") {
+                        openWindow(id: "settings")
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -648,26 +759,33 @@ private struct LibraryStoragePopover: View {
                 if totalWorkFolderCount > 0 {
                     Divider()
 
-                    HStack(spacing: DesignSpacing.sm) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Reclaimable Build Folders")
-                                .font(.caption.weight(.medium))
-                            Text("\(totalWorkFolderCount) *_build / *_survey \(totalWorkFolderCount == 1 ? "folder" : "folders")")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                        HStack(spacing: DesignSpacing.sm) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Build Folders")
+                                    .font(.caption.weight(.medium))
+                                Text("\(totalWorkFolderCount) *_build / *_survey \(totalWorkFolderCount == 1 ? "folder" : "folders")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            Button(role: .destructive) {
+                                onRequestCleanAll()
+                            } label: {
+                                Label("Delete All…", systemImage: "folder.badge.minus")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(manager.isBuilding)
+                            .help("Delete all *_build / *_survey folders across all games")
                         }
 
-                        Spacer()
-
-                        Button(role: .destructive) {
-                            onRequestCleanAll()
-                        } label: {
-                            Label("Delete All…", systemImage: "folder.badge.minus")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(manager.isBuilding)
-                        .help("Delete all *_build / *_survey folders across all games")
+                        Text("On APFS, *_build shares cloned files with the built game—deleting it won't free game space.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

@@ -6,6 +6,11 @@ enum PreflightChecker {
         let nxnativeRepoPath: String
         let prodKeysPath: String
         let extraPath: String
+        var gamesRootPath: String = "/Applications"
+        var buildRootMode: BuildRootMode = .insideSource
+        var customBuildRootPath: String = ""
+        var mountedVolumeURLsOverride: [URL]?
+        var isSourcesNetworkVolumeOverride: Bool?
     }
 
     struct PullResult: Sendable {
@@ -52,17 +57,63 @@ enum PreflightChecker {
         )
 
         let sourcesTrimmed = config.sourcesPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourcesURL = URL(fileURLWithPath: sourcesTrimmed)
         var isSourcesDir: ObjCBool = false
+        let sourcesUnmountedVol = sourcesTrimmed.isEmpty
+            ? nil
+            : unmountedVolumeName(for: sourcesURL, mountedVolumeURLs: config.mountedVolumeURLsOverride)
         let sourcesExists = !sourcesTrimmed.isEmpty
+            && sourcesUnmountedVol == nil
             && fm.fileExists(atPath: sourcesTrimmed, isDirectory: &isSourcesDir)
             && isSourcesDir.boolValue
+        let sourcesDetail: String = if let vol = sourcesUnmountedVol {
+            "Volume '\(vol)' is not mounted (\(sourcesTrimmed))"
+        } else if sourcesExists {
+            sourcesTrimmed
+        } else {
+            "Folder not found: \(sourcesTrimmed)"
+        }
         let sourcesCheck = PreflightCheckItem(
             id: "sources-folder",
             title: "Game Sources Folder",
             status: sourcesExists ? .passed : .failed,
-            detail: sourcesExists ? sourcesTrimmed : "Folder not found: \(sourcesTrimmed)",
+            detail: sourcesDetail,
             isRequired: true
         )
+
+        let outputCheck = checkTargetDirectory(
+            id: "output-folder",
+            title: "Built Games Output Folder",
+            path: config.gamesRootPath,
+            emptyError: "No output folder is configured",
+            mountedVolumeURLs: config.mountedVolumeURLsOverride
+        )
+
+        var extraFolderChecks: [PreflightCheckItem] = [outputCheck]
+        if config.buildRootMode == .custom {
+            extraFolderChecks.append(
+                checkTargetDirectory(
+                    id: "build-root-folder",
+                    title: "Intermediate Build Folder",
+                    path: config.customBuildRootPath,
+                    emptyError: "Custom Folder is selected, but no folder path is configured",
+                    mountedVolumeURLs: config.mountedVolumeURLsOverride
+                )
+            )
+        }
+
+        let isSourcesNetwork = config.isSourcesNetworkVolumeOverride ?? (sourcesExists && isNetworkVolume(sourcesURL))
+        if isSourcesNetwork, config.buildRootMode == .insideSource {
+            extraFolderChecks.append(
+                PreflightCheckItem(
+                    id: "smb-build-root-tip",
+                    title: "Network Source Volume Performance",
+                    status: .warning,
+                    detail: "Game Sources Folder is on a network volume. Set Intermediate Build Folder to a local SSD in General Settings for faster builds.",
+                    isRequired: false
+                )
+            )
+        }
 
         let xcodeCheck = checkXcode()
         let metalCheck = checkMetalToolchain()
@@ -103,6 +154,7 @@ enum PreflightChecker {
         return [
             repoCheck,
             sourcesCheck,
+        ] + extraFolderChecks + [
             xcodeCheck,
             metalCheck,
             homebrewCheck,
@@ -111,6 +163,82 @@ enum PreflightChecker {
             keysCheck,
             nxExtractCheck,
         ]
+    }
+
+    /// Returns the volume name if `url` points inside `/Volumes/<Name>` and that volume is not mounted.
+    static func unmountedVolumeName(for url: URL, mountedVolumeURLs: [URL]? = nil) -> String? {
+        let path = url.standardizedFileURL.path
+        let prefix = "/Volumes/"
+        guard path.hasPrefix(prefix) else { return nil }
+        let remainder = path.dropFirst(prefix.count)
+        guard let volumeName = remainder.split(separator: "/", maxSplits: 1).first, !volumeName.isEmpty else {
+            return nil
+        }
+        let mountPointPath = "\(prefix)\(volumeName)"
+        let mounted = mountedVolumeURLs
+            ?? FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [])
+            ?? []
+        let isMounted = mounted.contains { $0.standardizedFileURL.path == mountPointPath }
+        return isMounted ? nil : String(volumeName)
+    }
+
+    /// Returns `true` when `url` resides on a non-local (e.g. SMB/NFS) filesystem.
+    static func isNetworkVolume(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey]),
+              let isLocal = values.volumeIsLocal
+        else {
+            return false
+        }
+        return !isLocal
+    }
+
+    private static func isDirectoryPathWritable(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        var current = url.standardizedFileURL
+        while true {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: current.path, isDirectory: &isDir) {
+                return isDir.boolValue && fm.isWritableFile(atPath: current.path)
+            }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path {
+                return false
+            }
+            current = parent
+        }
+    }
+
+    private static func checkTargetDirectory(
+        id: String,
+        title: String,
+        path: String,
+        emptyError: String,
+        mountedVolumeURLs: [URL]?
+    ) -> PreflightCheckItem {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return PreflightCheckItem(id: id, title: title, status: .failed, detail: emptyError, isRequired: true)
+        }
+        let url = URL(fileURLWithPath: trimmed)
+        if let volumeName = unmountedVolumeName(for: url, mountedVolumeURLs: mountedVolumeURLs) {
+            return PreflightCheckItem(
+                id: id,
+                title: title,
+                status: .failed,
+                detail: "Volume '\(volumeName)' is not mounted (\(trimmed))",
+                isRequired: true
+            )
+        }
+        guard isDirectoryPathWritable(url) else {
+            return PreflightCheckItem(
+                id: id,
+                title: title,
+                status: .failed,
+                detail: "Folder is not writable: \(trimmed)",
+                isRequired: true
+            )
+        }
+        return PreflightCheckItem(id: id, title: title, status: .passed, detail: trimmed, isRequired: true)
     }
 
     static func isValidRepoRoot(_ url: URL) -> Bool {

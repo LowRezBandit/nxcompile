@@ -1,14 +1,39 @@
 # nxCompile — How-To Guide
 
-This guide covers setting up, configuring, and using **nxCompile** to build and manage macOS `.app` bundles from `nxnative` game packages.
+**nxCompile** is a macOS app for building and managing playable Mac games from Switch game packages using `nxnative`.
 
 ---
 
-## 1. Installation & Initial Setup
+## Contents
+
+**User Guide**
+- [1. Getting Started](#1-getting-started)
+  - [First Launch (Gatekeeper)](#first-launch-gatekeeper)
+  - [Required Tools](#required-tools)
+- [2. Settings Overview](#2-settings-overview)
+  - [General](#general)
+  - [Build Tools](#build-tools)
+  - [Health Check](#health-check)
+- [3. Adding Games & Icons](#3-adding-games--icons)
+  - [Icons](#icons)
+- [4. Building, Queueing, Logs & Storage](#4-building-queueing-logs--storage)
+- [5. Using Network & External Drives (SMB / NAS)](#5-using-network--external-drives-smb--nas)
+
+**Advanced & Technical Reference**
+- [6. Multi-Game Packages & Title IDs](#6-multi-game-packages--title-ids)
+- [7. `env.txt` & Custom `build.sh` Overrides](#7-envtxt--custom-buildsh-overrides)
+- [8. Settings-to-`nxnative` Flag Reference](#8-settings-to-nxnative-flag-reference)
+- [9. Developer Notes](#9-developer-notes)
+
+---
+
+# Part 1 — User Guide
+
+## 1. Getting Started
 
 ### First Launch (Gatekeeper)
 
-If you downloaded a pre-built `.zip` from GitHub Releases, move **nxCompile.app** to `/Applications`. Because the app is unsigned, macOS Gatekeeper will block it on first launch until you clear the quarantine attribute or allow it in System Settings:
+If you downloaded a pre-built `.zip` from GitHub Releases, move **nxCompile.app** into `/Applications`. Because the app is unsigned, macOS will block it on first launch until you allow it:
 
 - **Terminal (recommended):**
   ```bash
@@ -16,42 +41,68 @@ If you downloaded a pre-built `.zip` from GitHub Releases, move **nxCompile.app*
   ```
 - **System Settings:** Try opening the app once, dismiss the warning, then open **System Settings → Privacy & Security** and click **Open Anyway**.
 
-### Prerequisites & Environment Setup
+### Required Tools
 
-Before building games for the first time, make sure the required tools are installed:
+Before building your first game, make sure these are installed:
 
-1. **Xcode & Git:** Install **Xcode** from the Mac App Store (Command Line Tools alone are not enough—`xcodebuild` is required). Open Xcode once to accept the license (or run `sudo xcodebuild -license accept`), and confirm the active developer directory points to Xcode:
+1. **Xcode & Git:** Install **Xcode** from the Mac App Store. Open Xcode once to accept the license (or run `sudo xcodebuild -license accept`), and point macOS to it:
    ```bash
    sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
    ```
-2. **Python 3:** Install via [Homebrew](https://brew.sh) (`brew install python`) or create a `.venv` inside your `nxnative` checkout.
-3. **Clone `nxnative`:** Clone [nxnative](https://github.com/seedds/nxnative) locally and follow its README for any required tools or Python dependencies:
+2. **Python 3:** Install via [Homebrew](https://brew.sh) (`brew install python`) or use a virtual environment inside your `nxnative` folder.
+3. **Clone `nxnative`:** Download [nxnative](https://github.com/seedds/nxnative) to your Mac and follow its README for any required dependencies:
    ```bash
    git clone https://github.com/seedds/nxnative.git
    ```
-4. **Verify Setup:** Open **Settings → Environment Health Check** in nxCompile to confirm **NXNative Repository**, **Game Sources Folder**, **Python 3**, and **Xcode & Git CLI Tools** all pass.
-
-### Settings
-
-On first launch, an **Onboarding** sheet walks you through the required paths (and you can inspect setup health anytime via **Settings → Environment Health Check**). Open **Settings** (`⌘,`) to configure:
-
-- **General Settings:**
-  - **Game Sources Folder:** Root directory containing one subfolder per game (e.g. `~/Games/_sources`).
-  - **Build Output Location:**
-    - **Applications (`/Applications`):** Places built `.app` bundles directly in `/Applications/<Game Name>.app`.
-    - **Custom Folder:** Places built `.app` bundles in a named subfolder: `<Custom Folder>/<Game Name>/<Game Name>.app`.
-  - **Post-Build Cleanup:** Optionally remove temporary `*_build` / `*_survey` folders automatically after a successful build (failed or cancelled builds are always preserved for debugging).
-- **Nxnative Build Tools:**
-  - **NXNative Repo Folder:** Path to your local `nxnative` checkout containing `scripts/build_ipa_from_nsp.py` (uses `.venv/bin/python3` if present, otherwise `python3` from `PATH`), plus an **Update NXNative** action to pull updates.
-  - **Switch 1 Keys (`prod.keys`):** Path to your `prod.keys` file, used for Switch 1 builds (`-k`) and `nx_extract --contents` metadata scanning.
-  - **App Signing Identity (`--mac-sign`):** Optional code-signing identity passed to `nxnative`.
-  - **Extra PATH:** Colon-separated paths prepended to `PATH` during builds (e.g. `/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin`).
+4. **Verify Setup:** On first launch, an **Onboarding** sheet walks you through your folders. You can check your setup anytime in **Settings (`⌘,`) → Health Check**.
 
 ---
 
-## 2. Source Folder Layout & Icons
+## 2. Settings Overview
 
-Create one subfolder per game inside your **Game Sources Folder**, and place its package files (`.nsp`, `.xci`, `.nsz`, `.nup`) inside:
+Open **Settings** (`⌘,`) to choose where your files live and how games are built.
+
+### General
+
+- **Game Sources**
+  - **Game Sources Folder:** The folder containing one subfolder per game (e.g. `~/Games/_sources` or a folder on your NAS).
+  - **Reconnect network drives on launch:** Automatically tries to wake sleeping network/SMB shares when nxCompile opens. Leave this off if you often open nxCompile away from your home network.
+- **Built Games Output**
+  - **Applications:** Saves built games directly into `/Applications` so they appear alongside your other Mac apps.
+  - **Custom Folder:** Saves built games to any folder you choose (such as an external SSD).
+    - **Subfolder layout (default):** `<Custom Folder>/<Game Name>/<Game Name>.app`
+    - **Flat layout (`Save games directly in folder without a named subdirectory`):** `<Custom Folder>/<Game Name>.app`
+    - Changing this setting applies to **new builds**—existing built games stay where they are until rebuilt or moved, and nxCompile still detects them.
+- **Intermediate Build Files**
+  - **Intermediate Build Folder:** Choose where temporary working files live while a game is being built:
+    - **Inside Source Folder (default):** Keeps temporary folders inside each game's source folder.
+    - **Custom Folder:** Uses a separate folder (recommended on a **fast local SSD** if your game dumps live on a network drive).
+  - **After Successful Build:**
+    - **Keep All (default):** Keeps all temporary files for the fastest rebuilds.
+    - **Keep Shader Cache Only:** Keeps compiled shaders while requesting smaller temporary files where supported *(on Mac APFS drives, built games still share cloned files with temporary folders)*.
+    - **Delete All:** Removes temporary build folders after a build finishes *(shared APFS space already used by the finished game stays in use until the game is deleted)*.
+    - Failed or cancelled builds always keep their temporary folders for troubleshooting. You can also override this per game in **Technical Details (`ⓘ`)**.
+  - **Delete Existing Build Folders…:** Manually deletes existing temporary build folders across your library after showing their size.
+- **Actions**
+  - **Reset Settings…:** Restores all folders and build tool settings to defaults.
+  - **Rescan Library:** Refreshes your game list and built games.
+
+### Build Tools
+
+- **Nxnative Folder:** Path to your local `nxnative` folder, with branch/commit info and an **Update Nxnative** button to pull the latest version.
+- **Switch 1 Keys (`prod.keys`):** Optional path to your `prod.keys` file (needed for Switch 1 games; Switch 2 games build without it).
+- **App Signing Identity (Optional):** Optional local macOS signing certificate name.
+- **Additional Tool Folders (PATH):** Extra colon-separated folders searched for tools like Homebrew or Python.
+
+### Health Check
+
+Checks that your `nxnative` folder, game/output/build drives, Xcode, Metal toolchain, Homebrew, Python packages, and optional keys are ready. Use **Re-check** or **Repair All** to fix common environment issues automatically.
+
+---
+
+## 3. Adding Games & Icons
+
+Create one subfolder per game inside your **Game Sources Folder**, and place its game files (`.nsp`, `.xci`, `.nsz`, `.nup`) inside:
 
 ```text
 _sources/
@@ -67,46 +118,52 @@ _sources/
 
 ### Icons
 
-- **Supported filenames (in priority order):** `icon`, `cover`, `game`, `game-icon`, `game-cover`, and legacy `1024-mac` (falling back to any supported image file in the folder).
+- **Recommended size:** **1024 × 1024 px** (square PNG) for ultra-crisp Retina icons without upscaling.
+- **Supported names (in priority order):** `icon`, `cover`, `game`, `game-icon`, `game-cover`, and `1024-mac` (or any supported image file in the folder).
 - **Supported formats:** `.png`, `.jpg`, `.jpeg`, `.webp`, `.heic`, `.avif`, and `.icns`.
-- **Multi-game folders:** Provide per-title icons named `<name>-<TITLE_ID>.<ext>` (e.g. `icon-0100111111110000.png`, `cover-0100111111110000.jpg`) or `<TITLE_ID>.<ext>`, falling back to the shared folder icon.
-- **Automatic processing:** Any square/non-rounded or differently sized image (e.g. `2000×2000` `.jpg` or `.png`) is automatically scaled/cropped and masked to a standard `1024×1024` macOS rounded-corner PNG before passing `--icon` to `nxnative`. Existing `1024×1024` PNGs with transparent corners are passed through as-is.
-- **Add or replace from the UI:** Click or drag-and-drop an image directly onto the Game Card icon slot to save a normalized `1024×1024` icon (with an option to trash or keep the previous icon file).
+- **Automatic sizing:** Any square or oversized image is automatically resized and rounded into a standard Mac app icon.
+- **Add or replace in the app:** Click or drag-and-drop an image directly onto the Game Card icon slot (you can choose to trash or keep the previous icon).
 
 ---
 
-## 3. Game Card Metadata & Controls
+## 4. Building, Queueing, Logs & Storage
 
-Selecting a game in the sidebar opens its **Game Card** at the top of the detail pane:
-
-- **Title, Rename & Technical Details:**
-  - Click the **pencil** button next to the game title to customize the output `.app` name (`--app-name`)—useful for split multi-game entries or matching an existing `.app` whose name differs from its source folder.
-  - Click the **`ⓘ` Technical Details** button to view `Info.plist` toolchain metadata (`NXNative Commit`, `Build Chain`, `Bundle ID`, `Last Duration`), per-game disk usage breakdown, `env.txt` / `build.sh` shortcuts, and per-game post-build cleanup overrides.
-- **Build Artifact Info:**
-  - `App v<version>`: Version of the currently built `.app` bundle (from `Contents/Info.plist`).
-  - `v<version> → <update> available`: Shown in orange when a newer update package is detected in the source folder.
-  - `Size: <bytes> · Built: <date>`: Disk size and modification date of the built `.app` (hover for duration, commit, and build chain), plus a **Reveal in Finder** button next to each built app.
-- **Platform, Title ID & Override Chips:**
-  - **`Switch 1` / `Switch 2`:** Autodetected when the Title ID starts with `0400` or `.nup` sources are present; `Switch 2` builds omit `-k prod.keys`.
-  - **`Title ID:` & Copy Button:** Displays the detected (or overridden) 16-character hex Title ID (`--title-id`), or `Title ID: Not Set` if none was found. Click the chip to set/clear an override, or click the copy icon to copy the Title ID.
-  - **`NXNative README` / `Untested`:** When `nxnative/dm/games/<TITLE_ID>/readme.md` exists, click **NXNative README** to view compatibility notes in a read-only sheet; otherwise an **Untested** badge notes that the title has not been tested in `nxnative` yet.
-  - **`env.txt` & `Custom Build`:** Shown as clickable chips when a non-empty `env.txt` override or `build.sh` script is configured for the game.
-- **Source Files List:**
-  - Lists all detected `.nsp`, `.xci`, `.nsz`, and `.nup` files with `Base`, `Update`, `DLC`, or `Source` badges, version tags, and a **Reveal in Finder** button for the source folder.
+- **Game Card:** Select any game in the sidebar to see its version, available updates, source files, and compatibility README (when available). Click the **pencil** icon next to the title to customize the built game's name, or click **`ⓘ` Technical Details** for disk usage and per-game overrides.
+- **Single & Batch Builds:**
+  - Click **Build** on the Game Card to build one game.
+  - Tick checkboxes in the sidebar and click **Build Selected (`⌘B`)** (if none are ticked, it builds the highlighted rows).
+  - Click **Build Outdated** to queue games with newer updates or missing builds.
+- **Build Queue:** Watch live progress and estimated time remaining, cancel individual or all builds, **Retry All** failed/cancelled items, or resume an interrupted queue when reopening nxCompile.
+- **Logs & Troubleshooting:** Switch between **Game Log** and **Session Log**, filter to **Issues** (errors and warnings), or search (`⌘F`). When a build fails, an inline banner suggests quick fixes.
+- **Storage & Cleanup:**
+  - Click **Storage** in the sidebar to see drive free space and library disk usage.
+  - Because macOS shares disk space between built games and temporary build folders on APFS drives, deleting temporary folders only frees space not already used by the built game.
+  - Use **`...` More Actions** (or right-click a game) to **Launch .app**, **Reveal .app in Finder**, **Move Built .app to Trash**, or **Delete Build Folders**.
 
 ---
 
-## 4. Multi-Game Packages
+## 5. Using Network & External Drives (SMB / NAS)
+
+- **Best Performance Setup:** Keep your game dumps on your NAS/SMB share, set **Intermediate Build Folder** to a local SSD, and set **Built Games Output** to `/Applications` or a local SSD.
+- **Disconnected Drives:** If an external or network drive isn't mounted, nxCompile protects your `/Volumes/` folder from stray stub directories and shows **Reconnect Drive**, **Open Network in Finder**, and **Retry Scan** / **Settings…**.
+- **Auto-Wake on Launch:** Turn on **Reconnect network drives on launch** in **Settings → General** if you want nxCompile to wake sleeping SMB shares automatically using saved macOS drive bookmarks.
+
+---
+
+# Part 2 — Advanced & Technical Reference
+
+## 6. Multi-Game Packages & Title IDs
 
 When a source folder contains multiple `Title IDs` (detected via `nx_extract --contents` or base package headers):
 
-1. nxCompile automatically splits the folder into separate game entries (`<Folder>::<TitleID>`), each passing its own `--title-id` to `scripts/build_ipa_from_nsp.py`.
+1. nxCompile splits the folder into separate game entries (`<Folder>::<TitleID>`), each passing its own `--title-id` to `scripts/build_ipa_from_nsp.py`.
 2. Base, Update, and DLC packages are grouped to their matching game using the 13-character Title ID prefix.
-3. Use the **pencil** button next to each entry's title to give each game its own `.app` name (e.g. `Super Macho Galaxy` and `Super Macho Galaxy 2`).
+3. For multi-game folders, provide per-title icons named `<name>-<TITLE_ID>.<ext>` or `<TITLE_ID>.<ext>`, and use the **pencil** button on each entry to give each game a distinct `.app` name.
+4. Platforms (`Switch 1` / `Switch 2`) are auto-detected from Title IDs (`0400...`) or `.nup` sources; click the **Title ID** chip on the Game Card to set or clear a manual override.
 
 ---
 
-## 5. `env.txt` & Custom `build.sh` Overrides
+## 7. `env.txt` & Custom `build.sh` Overrides
 
 ### Editing `env.txt`
 
@@ -116,32 +173,40 @@ NXNative reads per-title environment overrides from:
 ~/Library/Application Support/nxnative/<TITLE_ID>/env.txt
 ```
 
-To edit a game's `env.txt`:
-
-1. Click the **`env.txt`** chip on the Game Card, open **Technical Details (`ⓘ`)**, or choose **Edit env.txt…** from the **`...` More Actions** menu / sidebar context menu (requires a Title ID).
-2. Edit the contents in the built-in editor and click **Save** (parent folders are created automatically; saving empty/whitespace-only content deletes `env.txt`), or click **Reveal in Finder** to open its location.
+1. Open the editor via the **`env.txt`** chip on the Game Card, **Technical Details (`ⓘ`)**, or **`...` More Actions → Edit env.txt…** (requires a Title ID).
+2. Save your changes (parent folders are created automatically; saving empty content deletes `env.txt`).
 
 ### Custom `build.sh` Scripts
 
-To override the standard `nxnative` pipeline (for example, to apply IPS patches or 60 FPS mods—see [docs/demo-build.sh](demo-build.sh)):
+To override the standard `nxnative` pipeline (e.g., to apply IPS patches or 60 FPS mods—see [docs/demo-build.sh](demo-build.sh)):
 
-1. Choose **Edit / Create build.sh…** from the **`...` More Actions** menu, **Technical Details (`ⓘ`)**, or the **Custom Build** chip on the Game Card.
-2. Edit and save the script in the built-in editor (executable permissions `+x` are applied automatically; saving empty content or clicking **Delete `build.sh`…** removes it).
-3. When `build.sh` is present in a game's source folder, nxCompile runs it instead of `scripts/build_ipa_from_nsp.py` and moves any resulting `.app` to your configured output folder.
-
----
-
-## 6. Building, Queueing, Logs & Cleanup
-
-- **Single & Batch Builds:** Click **Build** on the Game Card, check games in the sidebar and click **Build Selected (`⌘B`)** (if no checkboxes are ticked, **Build Selected** builds the highlighted rows), or click **Build Outdated** to queue games with newer updates or missing builds.
-- **Build Queue:** Watch live stage progress and timers (`Elapsed …` in the header for total queue time; `Elapsed … · ~… left` per active row). You can cancel individual or all builds, **Retry All** incomplete (failed, cancelled, and stopped) items in order, **Clear Succeeded** or **Clear All Finished**, click any row to inspect its log, or resume/discard an interrupted queue on relaunch.
-- **Logs & Failure Diagnosis:** Switch between **Game Log** and **Session Log**, toggle **Issues** to filter down to errors and warnings, search (`⌘F`), or copy/save logs. Failed builds show an inline diagnosis banner with quick-recovery actions (such as opening Settings, Health Check, Delete Build Folders, or jumping to the error line).
-- **Storage & Cleanup:** Open the sidebar **Storage** popover to see volume free space and library disk usage, or use the **`...` More Actions** menu (and context menu) to **Launch .app**, **Reveal .app in Finder**, **Move Built .app to Trash**, or **Delete Build Folders** (which removes `*_build` / `*_survey` directories and leftover `.app.key` files).
+1. Choose **Edit / Create build.sh…** from **`...` More Actions**, **Technical Details (`ⓘ`)**, or the **Custom Build** chip.
+2. Save in the built-in editor (`+x` permissions are applied automatically; saving empty content or clicking **Delete `build.sh`…** removes it).
+3. When `build.sh` exists in a game's source folder, nxCompile executes `/bin/bash build.sh` in that folder instead of `scripts/build_ipa_from_nsp.py` and moves any resulting `<AppName>.app` from the source folder to your configured output folder.
 
 ---
 
-## 7. Developer Notes
+## 8. Settings-to-`nxnative` Flag Reference
+
+For standard builds, nxCompile invokes `scripts/build_ipa_from_nsp.py` (using `.venv/bin/python3` if present, otherwise `python3` from `PATH`) with `--platform mac-app --progress json` plus:
+
+| UI Setting | Flag Passed to `build_ipa_from_nsp.py` |
+| --- | --- |
+| Built Games Output | `-o <targetDir>` (`/Applications`, `<Custom>/<Game>`, or `<Custom>` in flat layout) |
+| Intermediate Build Folder (Custom) | `--build-root <path>` |
+| After Successful Build (`Keep Shader Cache Only`) | `--no-keep-extracted` |
+| Custom Game Name (pencil icon) | `--app-name <name>` |
+| Detected / Overridden Title ID | `--title-id <TITLE_ID>` |
+| Switch 1 Keys (`prod.keys`, omitted for Switch 2) | `-k <prod.keys>` |
+| Game Icon (normalized `1024×1024` PNG) | `--icon <path>` |
+| App Signing Identity | `--mac-sign <identity>` |
+
+Built `.app` metadata (`CFBundleShortVersionString`, `CFBundleIdentifier`, `LSMinimumSystemVersion`, `DMCommit`, `DMChain`, `DMTitleID`) is read from `Contents/Info.plist`.
+
+---
+
+## 9. Developer Notes
 
 - **Project Structure:** Swift Package Manager target (`Package.swift`) with `Sources/App`, `Sources/Models`, `Sources/Services`, `Sources/Views`, and `Tests/`.
 - **Packaging:** `make` builds the release binary and outputs `dist/nxCompile.app` (overridable via `APP_OUT`).
-- **Testing:** Run `swift test` (uses the Swift `Testing` framework).
+- **Testing:** Run `swift test` (uses Apple's `Testing` framework).

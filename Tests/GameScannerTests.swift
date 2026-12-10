@@ -443,4 +443,152 @@ struct IconDiscoveryTests {
         let avifType = UTType(filenameExtension: "avif")
         #expect(avifType != nil)
     }
+
+    @Test("scanGames detects built .app in both flat and nested custom output folders")
+    func scanGamesCustomFlatAndNestedLayouts() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-layout-scan-\(UUID().uuidString)", isDirectory: true)
+        let sources = root.appendingPathComponent("Sources", isDirectory: true)
+        let gameFolder = sources.appendingPathComponent("Test Game", isDirectory: true)
+        let flatOutput = root.appendingPathComponent("FlatOutput", isDirectory: true)
+        let nestedOutput = root.appendingPathComponent("NestedOutput", isDirectory: true)
+        let flatAppContents = flatOutput.appendingPathComponent("Test Game.app/Contents", isDirectory: true)
+        let nestedAppContents = nestedOutput.appendingPathComponent("Test Game/Test Game.app/Contents", isDirectory: true)
+
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: flatAppContents, withIntermediateDirectories: true)
+        try fm.createDirectory(at: nestedAppContents, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data([0x00]).write(to: gameFolder.appendingPathComponent("Test Game [01001B300B9BE000][v0].nsp"))
+        let plist: [String: Any] = [
+            "CFBundleDisplayName": "Test Game",
+            "CFBundleShortVersionString": "2.0.0",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: flatAppContents.appendingPathComponent("Info.plist"))
+        try plistData.write(to: nestedAppContents.appendingPathComponent("Info.plist"))
+
+        let flatGames = GameScanner.scanGames(
+            sourcesURL: sources,
+            gamesRootURL: flatOutput,
+            flatOutputLayout: true,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+        let flatEntry = try #require(flatGames.first)
+        #expect(flatEntry.buildInfo.first?.version == "2.0.0")
+        #expect(flatEntry.builtAppURLs == [flatOutput.appendingPathComponent("Test Game.app")])
+
+        let nestedGames = GameScanner.scanGames(
+            sourcesURL: sources,
+            gamesRootURL: nestedOutput,
+            flatOutputLayout: false,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+        let nestedEntry = try #require(nestedGames.first)
+        #expect(nestedEntry.buildInfo.first?.version == "2.0.0")
+        #expect(nestedEntry.builtAppURLs == [nestedOutput.appendingPathComponent("Test Game/Test Game.app")])
+    }
+
+    @Test("buildWorkFolders matches titleID in shared custom build root without affecting other games")
+    func buildWorkFoldersSharedBuildRootAndCleanup() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-buildroot-scan-\(UUID().uuidString)", isDirectory: true)
+        let sources = root.appendingPathComponent("Sources", isDirectory: true)
+        let gameAFolder = sources.appendingPathComponent("Game A", isDirectory: true)
+        let gameBFolder = sources.appendingPathComponent("Game B", isDirectory: true)
+        let gamesOut = root.appendingPathComponent("GamesOut", isDirectory: true)
+        let buildRoot = root.appendingPathComponent("BuildRoot", isDirectory: true)
+
+        try fm.createDirectory(at: gameAFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: gameBFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: gamesOut, withIntermediateDirectories: true)
+        try fm.createDirectory(at: buildRoot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let tidA = "0100AAAA00001000"
+        let tidB = "0100BBBB00002000"
+        try Data([0x00]).write(to: gameAFolder.appendingPathComponent("Game A [\(tidA)][v0].nsp"))
+        try Data([0x00]).write(to: gameBFolder.appendingPathComponent("Game B [\(tidB)][v0].nsp"))
+
+        // Shared --build-root contains lowercase/mixed-case work folders for both games,
+        // plus a legacy leftover folder inside Game A's source folder.
+        let buildA = buildRoot.appendingPathComponent("\(tidA.lowercased())_build", isDirectory: true)
+        let surveyA = buildRoot.appendingPathComponent("\(tidA)_survey", isDirectory: true)
+        let buildB = buildRoot.appendingPathComponent("\(tidB)_build", isDirectory: true)
+        let legacyA = gameAFolder.appendingPathComponent("legacy_build", isDirectory: true)
+        try fm.createDirectory(at: buildA, withIntermediateDirectories: true)
+        try fm.createDirectory(at: surveyA, withIntermediateDirectories: true)
+        try fm.createDirectory(at: buildB, withIntermediateDirectories: true)
+        try fm.createDirectory(at: legacyA, withIntermediateDirectories: true)
+
+        let scanned = GameScanner.scanGames(
+            sourcesURL: sources,
+            gamesRootURL: gamesOut,
+            flatOutputLayout: true,
+            buildRootURL: buildRoot,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+
+        let entryA = try #require(scanned.first { $0.id == "Game A" })
+        let entryB = try #require(scanned.first { $0.id == "Game B" })
+
+        #expect(Set(entryA.workFolders.map(\.lastPathComponent)) == Set(["legacy_build", "\(tidA.lowercased())_build", "\(tidA)_survey"]))
+        #expect(entryB.workFolders.map(\.lastPathComponent) == ["\(tidB)_build"])
+
+        // Deleting Game A's work folders must leave Game B's work folder intact.
+        let cleanup = BuildManager.removeWorkFolders(entryA.workFolders)
+        #expect(cleanup.errors.isEmpty)
+        #expect(!fm.fileExists(atPath: buildA.path))
+        #expect(!fm.fileExists(atPath: surveyA.path))
+        #expect(!fm.fileExists(atPath: legacyA.path))
+        #expect(fm.fileExists(atPath: buildB.path))
+    }
+
+    @Test("scanGames falls back to alternate layout by appName when DMTitleID is absent")
+    func scanGamesAlternateLayoutFallbackWithoutDMTitleID() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-altlayout-\(UUID().uuidString)", isDirectory: true)
+        let sources = root.appendingPathComponent("Sources", isDirectory: true)
+        let gameFolder = sources.appendingPathComponent("Mario Kart World", isDirectory: true)
+        let gamesOut = root.appendingPathComponent("GamesOut", isDirectory: true)
+        let nestedAppContents = gamesOut.appendingPathComponent("Mario Kart World/Mario Kart World.app/Contents", isDirectory: true)
+
+        try fm.createDirectory(at: gameFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: nestedAppContents, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data([0x00]).write(to: gameFolder.appendingPathComponent("Mario Kart World.nsp"))
+        // Info.plist intentionally omits DMTitleID (e.g., Switch 2 or custom build.sh bundle)
+        let plist: [String: Any] = [
+            "CFBundleDisplayName": "Mario Kart World",
+            "CFBundleShortVersionString": "1.0.0",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: nestedAppContents.appendingPathComponent("Info.plist"))
+
+        let games = GameScanner.scanGames(
+            sourcesURL: sources,
+            gamesRootURL: gamesOut,
+            flatOutputLayout: true,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+
+        let entry = try #require(games.first)
+        #expect(entry.buildInfo.count == 1)
+        #expect(entry.buildInfo.first?.version == "1.0.0")
+        #expect(entry.builtAppURLs == [gamesOut.appendingPathComponent("Mario Kart World/Mario Kart World.app")])
+    }
 }

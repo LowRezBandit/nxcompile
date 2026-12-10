@@ -139,7 +139,7 @@ struct GameMenuActions: View {
 
         Menu {
             let current = manager.workFolderCleanupOverride(for: game.id)
-            let defaultLabel = manager.deleteWorkFoldersAfterBuild ? "Default (Delete Build Folders)" : "Default (Keep Build Folders)"
+            let defaultLabel = "Default (\(manager.workFolderRetentionPolicy.label))"
             ForEach(PostBuildCleanupPolicy.allCases, id: \.self) { policy in
                 Button {
                     manager.setWorkFolderCleanupOverride(policy, for: game.id)

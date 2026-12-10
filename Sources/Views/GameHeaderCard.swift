@@ -79,9 +79,11 @@ struct GameHeaderCard: View {
                                             tintedForeground: true,
                                             tintedBackground: true
                                         )
-                                        .help("Built .app v\(info.version) — newer update \(updateVer) detected in source folder")
+                                        .help(
+                                            "Built .app v\(info.version) — newer update \(updateVer) detected in source folder"
+                                        )
                                     } else {
-                                        MetadataPill(icon: "tag", text: "App v\(info.version)")
+                                        MetadataPill(icon: "tag", text: "Game v\(info.version)")
                                             .help("Built .app version")
                                     }
 
@@ -147,9 +149,12 @@ struct GameHeaderCard: View {
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
                             } else {
-                                Label("No .nsp / .xci / .nsz / .nup source files detected", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.orange)
+                                Label(
+                                    "No .nsp / .xci / .nsz / .nup source files detected",
+                                    systemImage: "exclamationmark.triangle.fill"
+                                )
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.orange)
                             }
                         } else {
                             ScrollView {
@@ -262,9 +267,15 @@ struct GameHeaderCard: View {
         .onDrop(of: [.fileURL, .image], isTargeted: $isDropTargeted) { providers in
             handleIconDrop(providers)
         }
-        .help(game.iconImage == nil ? "Click or drop an image to add a game icon" : "Click or drop an image to replace the game icon")
+        .help(
+            game.iconImage == nil
+                ? "Click or drop an image to add a game icon"
+                : "Click or drop an image to replace the game icon"
+        )
         .accessibilityLabel(game.iconImage == nil ? "Add game icon" : "Replace game icon")
-        .accessibilityHint("Opens a file picker or accepts a dropped image to save a uniform 1024×1024 macOS icon")
+        .accessibilityHint(
+            "Opens a file picker or accepts a dropped image to save a uniform 1024×1024 macOS icon"
+        )
         .confirmationDialog(
             "Replace existing game icon?",
             isPresented: $showReplaceIconConfirm,
@@ -281,7 +292,9 @@ struct GameHeaderCard: View {
             }
         } message: {
             if let oldName = game.iconURL?.lastPathComponent {
-                Text("\"\(oldName)\" will be moved to the Trash and replaced with a uniform 1024×1024 macOS icon.")
+                Text(
+                    "\"\(oldName)\" will be moved to the Trash and replaced with a uniform 1024×1024 macOS icon."
+                )
             } else {
                 Text("The previous icon will be replaced with a uniform 1024×1024 macOS icon.")
             }
@@ -299,7 +312,9 @@ struct GameHeaderCard: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.allowedContentTypes = GameScanner.supportedIconExtensions.compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = GameScanner.supportedIconExtensions.compactMap {
+            UTType(filenameExtension: $0)
+        }
         if panel.runModal() == .OK, let url = panel.url {
             handlePickedOrDroppedIconURL(url)
         }
@@ -312,7 +327,8 @@ struct GameHeaderCard: View {
                 let ext = url.pathExtension.lowercased()
                 guard GameScanner.supportedIconExtensions.contains(ext) else {
                     Task { @MainActor in
-                        iconErrorMessage = "Unsupported image format (.\(ext)). Supported formats: \(GameScanner.supportedIconExtensions.joined(separator: ", "))."
+                        iconErrorMessage =
+                            "Unsupported image format (.\(ext)). Supported formats: \(GameScanner.supportedIconExtensions.joined(separator: ", "))."
                         showIconError = true
                     }
                     return
@@ -324,7 +340,9 @@ struct GameHeaderCard: View {
             return true
         }
 
-        if let imageProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+        if let imageProvider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        }) {
             imageProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
                 guard let data else { return }
                 let tempURL = FileManager.default.temporaryDirectory
@@ -489,7 +507,9 @@ struct GameHeaderCard: View {
             Button {
                 manager.pendingCustomBuildEditorGame = game
             } label: {
-                MetadataPill(icon: "terminal.fill", text: "Custom Build", tint: .purple, isInteractive: true)
+                MetadataPill(
+                    icon: "terminal.fill", text: "Custom Build", tint: .purple, isInteractive: true
+                )
             }
             .buttonStyle(.plain)
             .help("View or edit build.sh (overrides the standard build process)")
@@ -594,7 +614,9 @@ struct GameHeaderCard: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(isMissing ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
+        .background(
+            isMissing ? Color.orange.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule()
+        )
         .overlay {
             Capsule()
                 .strokeBorder(tint.opacity(0.28), lineWidth: 0.75)
@@ -670,7 +692,11 @@ struct GameHeaderCard: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .help(manager.isBuilding ? "Add \(manager.effectiveAppName(for: game)) to the build queue" : "Build \(manager.effectiveAppName(for: game))")
+                .help(
+                    manager.isBuilding
+                        ? "Add \(manager.effectiveAppName(for: game)) to the build queue"
+                        : "Build \(manager.effectiveAppName(for: game))"
+                )
             }
 
             if builtApps.count == 1, let appURL = builtApps.first {
@@ -720,23 +746,12 @@ struct GameHeaderCard: View {
 
 struct GameHeaderEmptyState: View {
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "gamecontroller")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("No Game Selected")
-                    .font(.headline)
-                Text("Select a game from the list below to view details, source files, and actions.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
+        ContentUnavailableView {
+            Label("No Game Selected", systemImage: "gamecontroller")
+        } description: {
+            Text("Select a game from the list below to view details, source files, and actions.")
         }
-        .padding(.horizontal, DesignSpacing.md)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: DesignLayout.gameCardHeight, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: DesignLayout.gameCardHeight, maxHeight: .infinity)
         .background(DesignSurface.panelContent)
     }
 }
@@ -824,14 +839,22 @@ private struct GameTechnicalDetailsPopover: View {
                         .padding(.bottom, DesignSpacing.xs)
                     }
                     if builtBytes > 0 {
-                        detailRow("Built .app", value: manager.formatBytes(builtBytes), dotColor: DiskUsageBarView.builtColor)
+                        detailRow(
+                            "Built .app", value: manager.formatBytes(builtBytes),
+                            dotColor: DiskUsageBarView.builtColor
+                        )
                     }
                     if let sourceFilesBytes {
-                        detailRow("Source Files", value: manager.formatBytes(sourceFilesBytes), dotColor: DiskUsageBarView.sourceColor)
+                        detailRow(
+                            "Source Files", value: manager.formatBytes(sourceFilesBytes),
+                            dotColor: DiskUsageBarView.sourceColor
+                        )
                     }
                     let wfCount = game.workFolders.count
                     let wfSize = workFoldersBytes.map { " (\(manager.formatBytes($0)))" } ?? ""
-                    buildFoldersRow(value: wfCount == 0 ? "None" : "\(wfCount)\(wfSize)", canDelete: wfCount > 0)
+                    buildFoldersRow(
+                        value: wfCount == 0 ? "None" : "\(wfCount)\(wfSize)", canDelete: wfCount > 0
+                    )
                 }
             }
 
@@ -862,7 +885,9 @@ private struct GameTechnicalDetailsPopover: View {
         }
     }
 
-    private func detailRow(_ label: String, value: String, monospaced: Bool = false, dotColor: Color? = nil) -> some View {
+    private func detailRow(
+        _ label: String, value: String, monospaced: Bool = false, dotColor: Color? = nil
+    ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.sm) {
             HStack(spacing: DesignSpacing.xs) {
                 if let dotColor {
@@ -886,41 +911,50 @@ private struct GameTechnicalDetailsPopover: View {
     }
 
     private func buildFoldersRow(value: String, canDelete: Bool) -> some View {
-        HStack(spacing: DesignSpacing.sm) {
-            HStack(spacing: DesignSpacing.xs) {
-                Circle()
-                    .fill(DiskUsageBarView.workColor)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text("Build Folders")
+        VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+            HStack(spacing: DesignSpacing.sm) {
+                HStack(spacing: DesignSpacing.xs) {
+                    Circle()
+                        .fill(DiskUsageBarView.workColor)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text("Build Folders")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 112, alignment: .leading)
+                Text(value)
+                    .font(.caption)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if canDelete {
+                    Button(role: .destructive) {
+                        dismiss()
+                        manager.pendingCleanFoldersGame = game
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(manager.isBuilding)
+                    .help("Delete *_build / *_survey folders… (source files are not affected)")
+                    .accessibilityLabel("Delete build folders")
+                }
+            }
+
+            if canDelete {
+                Text("On APFS, *_build shares cloned files with the built game—deleting it won't free game space.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-            .frame(width: 112, alignment: .leading)
-            Text(value)
-                .font(.caption)
-                .textSelection(.enabled)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 0)
-            if canDelete {
-                Button(role: .destructive) {
-                    dismiss()
-                    manager.pendingCleanFoldersGame = game
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.caption)
-                }
-                .buttonStyle(.borderless)
-                .disabled(manager.isBuilding)
-                .help("Delete *_build / *_survey folders… (source files are not affected)")
-                .accessibilityLabel("Delete build folders")
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     private var postBuildCleanupRow: some View {
-        let defaultLabel = manager.deleteWorkFoldersAfterBuild ? "Default (Delete Build Folders)" : "Default (Keep Build Folders)"
+        let defaultLabel = "Default (\(manager.workFolderRetentionPolicy.label))"
         return HStack(spacing: DesignSpacing.xs) {
             Text("After Build")
                 .font(.caption)
@@ -941,7 +975,9 @@ private struct GameTechnicalDetailsPopover: View {
             .pickerStyle(.menu)
             .controlSize(.small)
             .fixedSize()
-            .help("Controls *_build / *_survey work folders after a successful build. Source files and built .app are never deleted.")
+            .help(
+                "Controls *_build / *_survey work folders after a successful build. Source files and built .app are never deleted."
+            )
             Spacer(minLength: 0)
         }
     }

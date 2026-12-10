@@ -229,4 +229,87 @@ struct PreflightCheckerTests {
             extraPath: extraBin.path
         ) == venvPy.path)
     }
+
+    @Test("unmountedVolumeName detects unmounted /Volumes paths and ignores mounted or local paths")
+    func unmountedVolumeDetection() {
+        let mounted = [URL(fileURLWithPath: "/Volumes/Development")]
+
+        #expect(PreflightChecker.unmountedVolumeName(
+            for: URL(fileURLWithPath: "/Volumes/STORAGE/Games"),
+            mountedVolumeURLs: mounted
+        ) == "STORAGE")
+
+        #expect(PreflightChecker.unmountedVolumeName(
+            for: URL(fileURLWithPath: "/Volumes/Development/Projects"),
+            mountedVolumeURLs: mounted
+        ) == nil)
+
+        #expect(PreflightChecker.unmountedVolumeName(
+            for: URL(fileURLWithPath: "/tmp/Games"),
+            mountedVolumeURLs: mounted
+        ) == nil)
+    }
+
+    @Test("runChecks reports unmounted volume failures and SMB build-root warning")
+    func runChecksVolumeAndSMBWarnings() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnative-preflight-vol-\(UUID().uuidString)", isDirectory: true)
+        let sourcesDir = tempRoot.appendingPathComponent("Sources", isDirectory: true)
+        let outputDir = tempRoot.appendingPathComponent("Output", isDirectory: true)
+        let buildRootDir = tempRoot.appendingPathComponent("BuildRoot", isDirectory: true)
+        try fm.createDirectory(at: sourcesDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: buildRootDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        // Unmounted output & build-root volumes fail cleanly
+        let unmountedChecks = PreflightChecker.runChecks(config: PreflightChecker.Configuration(
+            sourcesPath: "/Volumes/STORAGE/SwitchDumps",
+            nxnativeRepoPath: tempRoot.path,
+            prodKeysPath: "",
+            extraPath: "",
+            gamesRootPath: "/Volumes/STORAGE/NXGames",
+            buildRootMode: .custom,
+            customBuildRootPath: "/Volumes/FastSSD/BuildRoot",
+            mountedVolumeURLsOverride: []
+        ))
+        let srcItem = try #require(unmountedChecks.first { $0.id == "sources-folder" })
+        let outItem = try #require(unmountedChecks.first { $0.id == "output-folder" })
+        let buildItem = try #require(unmountedChecks.first { $0.id == "build-root-folder" })
+        #expect(srcItem.status == .failed)
+        #expect(srcItem.detail.contains("STORAGE"))
+        #expect(outItem.status == .failed)
+        #expect(outItem.detail.contains("STORAGE"))
+        #expect(buildItem.status == .failed)
+        #expect(buildItem.detail.contains("FastSSD"))
+
+        // Network sourcesPath + .insideSource emits non-blocking SMB tip
+        let smbInsideChecks = PreflightChecker.runChecks(config: PreflightChecker.Configuration(
+            sourcesPath: sourcesDir.path,
+            nxnativeRepoPath: tempRoot.path,
+            prodKeysPath: "",
+            extraPath: "",
+            gamesRootPath: outputDir.path,
+            buildRootMode: .insideSource,
+            customBuildRootPath: "",
+            isSourcesNetworkVolumeOverride: true
+        ))
+        let smbTip = try #require(smbInsideChecks.first { $0.id == "smb-build-root-tip" })
+        #expect(smbTip.status == .warning)
+        #expect(smbTip.isRequired == false)
+
+        // Switching to .custom buildRootMode clears the SMB tip
+        let smbCustomChecks = PreflightChecker.runChecks(config: PreflightChecker.Configuration(
+            sourcesPath: sourcesDir.path,
+            nxnativeRepoPath: tempRoot.path,
+            prodKeysPath: "",
+            extraPath: "",
+            gamesRootPath: outputDir.path,
+            buildRootMode: .custom,
+            customBuildRootPath: buildRootDir.path,
+            isSourcesNetworkVolumeOverride: true
+        ))
+        #expect(!smbCustomChecks.contains { $0.id == "smb-build-root-tip" })
+        #expect(smbCustomChecks.first { $0.id == "build-root-folder" }?.status == .passed)
+    }
 }

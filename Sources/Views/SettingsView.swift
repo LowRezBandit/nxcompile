@@ -15,9 +15,9 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
-            case .general: "General Settings"
-            case .buildTools: "Nxnative Build Tools"
-            case .healthCheck: "Environment Health Check"
+            case .general: "General"
+            case .buildTools: "Build Tools"
+            case .healthCheck: "Health Check"
             }
         }
 
@@ -51,10 +51,9 @@ struct SettingsView: View {
         }
         .navigationTitle("nxCompile Settings")
         .frame(
-            minWidth: 620, idealWidth: 640, maxWidth: .infinity, minHeight: 520, idealHeight: 700,
+            minWidth: 620, idealWidth: 660, maxWidth: .infinity, minHeight: 560, idealHeight: 880,
             maxHeight: .infinity
         )
-        .background(SettingsWindowAccessor())
         .task {
             if let requested = manager.requestedSettingsTab,
                let tab = SettingsTab(rawValue: requested)
@@ -82,6 +81,18 @@ struct SettingsView: View {
             manager.runPreflightChecks()
         }
         .onChange(of: manager.extraPath) { _, _ in
+            manager.runPreflightChecks()
+        }
+        .onChange(of: manager.outputMode) { _, _ in
+            manager.runPreflightChecks()
+        }
+        .onChange(of: manager.customGamesRootPath) { _, _ in
+            manager.runPreflightChecks()
+        }
+        .onChange(of: manager.buildRootMode) { _, _ in
+            manager.runPreflightChecks()
+        }
+        .onChange(of: manager.customBuildRootPath) { _, _ in
             manager.runPreflightChecks()
         }
     }
@@ -124,35 +135,11 @@ struct SettingsView: View {
     }
 }
 
-private struct SettingsWindowAccessor: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        Task { @MainActor in
-            configureWindow(view.window)
-        }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        Task { @MainActor in
-            configureWindow(nsView.window)
-        }
-    }
-
-    @MainActor
-    private func configureWindow(_ window: NSWindow?) {
-        guard let window else { return }
-        if !window.styleMask.contains(.resizable) {
-            window.styleMask.insert(.resizable)
-        }
-        window.minSize = NSSize(width: 620, height: 520)
-    }
-}
-
 private struct GeneralSettingsTab: View {
     @Bindable var manager: BuildManager
     @State private var showResetConfirm = false
     @State private var showCleanExistingConfirm = false
+    @State private var isCalculatingWorkFoldersSize = false
     @State private var existingWorkFoldersBytes: Int64?
 
     private var totalWorkFolderCount: Int {
@@ -161,17 +148,40 @@ private struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Game Folders") {
+            Section("Game Sources") {
                 SettingsPathRow(
                     title: "Game Sources Folder",
                     path: $manager.sourcesPath,
                     chooseTitle: "Choose Game Sources Folder",
                     chooseDirectories: true,
                     isDisabled: manager.isBuilding,
-                    helperText: "Folder containing your Switch game files (.nsp, .xci, .nsz, .nup).",
+                    helperText: "Folder containing your Switch game dumps (.nsp, .xci, .nsz, .nup).",
                     onReveal: { manager.revealInFinder($0) }
                 )
 
+                if let unmounted = PreflightChecker.unmountedVolumeName(for: manager.sourcesURL) {
+                    SettingsInlineNotice(
+                        message: "Volume '\(unmounted)' is not mounted.",
+                        systemImage: "exclamationmark.triangle.fill",
+                        tint: .orange
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                    Toggle("Reconnect network drives on launch", isOn: $manager.autoReconnectNetworkDrives)
+                        .disabled(manager.isBuilding)
+                        .help("Automatically try to remount saved SMB/network drives when nxCompile opens")
+
+                    Text(
+                        "Uses saved drive bookmarks to wake sleeping SMB shares on startup. Leave off if you open nxCompile away from your network."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Section("Built Games Output") {
                 VStack(alignment: .leading, spacing: DesignSpacing.sm) {
                     Picker("Save Built Games To", selection: $manager.outputMode) {
                         ForEach(BuildOutputMode.allCases, id: \.self) { mode in
@@ -198,9 +208,10 @@ private struct GeneralSettingsTab: View {
                             .help("Reveal /Applications in Finder")
                             .accessibilityLabel("Open Applications folder in Finder")
                         }
-                        Text("Built .app games are saved directly in /Applications.")
-                            .font(.caption)
+                        Text("New builds are saved directly into /Applications.")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         SettingsPathRow(
                             title: "Custom Output Folder",
@@ -208,53 +219,171 @@ private struct GeneralSettingsTab: View {
                             chooseTitle: "Choose Custom Output Folder",
                             chooseDirectories: true,
                             isDisabled: manager.isBuilding,
-                            helperText: "Built .app games are saved in a named subfolder here.",
                             onReveal: { manager.revealInFinder($0) }
                         )
+
+                        VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+                            Toggle(
+                                "Save games directly in folder without a named subdirectory",
+                                isOn: $manager.customOutputFlatLayout
+                            )
+                            .disabled(manager.isBuilding)
+                            .help(
+                                "Save new builds directly inside the custom output folder instead of <GameName>/<GameName>.app"
+                            )
+
+                            Text(
+                                manager.useFlatOutputLayout
+                                    ? "New builds are saved directly in this folder (<Folder>/<GameName>.app). Existing games stay where they were built until rebuilt or moved."
+                                    : "New builds are saved in a named subfolder (<Folder>/<GameName>/<GameName>.app). Existing games stay where they were built until rebuilt or moved."
+                            )
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if let unmounted = PreflightChecker.unmountedVolumeName(for: manager.gamesRootURL) {
+                            SettingsInlineNotice(
+                                message: "Volume '\(unmounted)' is not mounted.",
+                                systemImage: "exclamationmark.triangle.fill",
+                                tint: .orange
+                            )
+                        }
+                    }
+                }
+            }
+
+            Section("Intermediate Build Files") {
+                VStack(alignment: .leading, spacing: DesignSpacing.sm) {
+                    Picker("Intermediate Build Folder", selection: $manager.buildRootMode) {
+                        ForEach(BuildRootMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(manager.isBuilding)
+
+                    if manager.buildRootMode == .insideSource {
+                        Text(
+                            "Intermediate *_build and *_survey folders are created inside each game's source folder."
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                        if PreflightChecker.isNetworkVolume(manager.sourcesURL) {
+                            SettingsInlineNotice(
+                                message:
+                                "Game Sources Folder is on a network volume. Choose Custom Folder on a local SSD for faster builds.",
+                                systemImage: "externaldrive.connected.to.line.below",
+                                tint: .orange
+                            )
+                        }
+                    } else {
+                        SettingsPathRow(
+                            title: "Custom Build Folder",
+                            path: $manager.customBuildRootPath,
+                            chooseTitle: "Choose Intermediate Build Folder",
+                            chooseDirectories: true,
+                            isDisabled: manager.isBuilding,
+                            helperText:
+                            "Use a fast local SSD when your Switch game files live on a slower or network drive.",
+                            onReveal: { manager.revealInFinder($0) }
+                        )
+
+                        if let buildRootURL = manager.customBuildRootURL,
+                           let unmounted = PreflightChecker.unmountedVolumeName(for: buildRootURL)
+                        {
+                            SettingsInlineNotice(
+                                message: "Volume '\(unmounted)' is not mounted.",
+                                systemImage: "exclamationmark.triangle.fill",
+                                tint: .orange
+                            )
+                        }
                     }
                 }
 
-                VStack(alignment: .leading, spacing: DesignSpacing.xs) {
-                    Toggle("Delete build folders after successful build", isOn: $manager.deleteWorkFoldersAfterBuild)
-                        .disabled(manager.isBuilding)
-                        .help("Automatically remove *_build and *_survey work folders when a build succeeds")
+                VStack(alignment: .leading, spacing: DesignSpacing.sm) {
+                    Picker("After Successful Build", selection: $manager.workFolderRetentionPolicy) {
+                        ForEach(WorkFolderRetentionPolicy.allCases, id: \.self) { policy in
+                            Text(policy.label).tag(policy)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(manager.isBuilding)
+                    .help(
+                        "Controls whether *_build and *_survey folders are kept, trimmed to shader cache only, or deleted after a successful build"
+                    )
 
-                    Text("Intermediate work folders are kept by default for faster rebuilds. Failed or cancelled builds always keep their folders for debugging. You can override this per game in Technical Details.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    RetentionPolicyGuide(selectedPolicy: manager.workFolderRetentionPolicy)
 
                     if totalWorkFolderCount > 0 {
                         Button(role: .destructive) {
+                            isCalculatingWorkFoldersSize = true
                             existingWorkFoldersBytes = nil
-                            showCleanExistingConfirm = true
                             let folders = manager.games.flatMap(\.workFolders)
-                            Task.detached(priority: .utility) {
-                                let total = BuildManager.workFoldersSizeBytes(for: folders)
-                                await MainActor.run {
-                                    existingWorkFoldersBytes = total
-                                }
+                            Task {
+                                let total = await Task.detached(priority: .userInitiated) {
+                                    BuildManager.workFoldersSizeBytes(for: folders)
+                                }.value
+                                existingWorkFoldersBytes = total
+                                isCalculatingWorkFoldersSize = false
+                                showCleanExistingConfirm = true
                             }
                         } label: {
                             Label(
-                                "Delete Existing Build Folders (\(totalWorkFolderCount))…",
+                                isCalculatingWorkFoldersSize
+                                    ? "Calculating Size…"
+                                    : "Delete Existing Build Folders (\(totalWorkFolderCount))…",
                                 systemImage: "folder.badge.minus"
                             )
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(manager.isBuilding)
+                        .disabled(manager.isBuilding || isCalculatingWorkFoldersSize)
                         .padding(.top, DesignSpacing.xs)
+                        .confirmationDialog(
+                            "Delete all existing build folders?",
+                            isPresented: $showCleanExistingConfirm,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Delete Permanently", role: .destructive) {
+                                manager.cleanAllBuildFolders()
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            let sizeText =
+                                existingWorkFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" }
+                                    ?? " (calculating size…)"
+                            Text(
+                                "This will permanently delete \(totalWorkFolderCount) *_build / *_survey folder(s)\(sizeText) across all games to free disk space. They will be recreated on the next build."
+                            )
+                        }
                     }
                 }
             }
 
             Section {
                 HStack {
-                    Button("Reset Settings…") {
+                    Button("Reset Settings…", role: .destructive) {
                         showResetConfirm = true
                     }
                     .disabled(manager.isBuilding)
                     .help("Restore all folder paths and build tool settings to defaults")
+                    .confirmationDialog(
+                        "Reset all settings to defaults?",
+                        isPresented: $showResetConfirm,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Reset Settings", role: .destructive) {
+                            manager.resetPathsToDefaults()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(
+                            "This resets Save Built Games To back to Applications and clears your custom Game Sources, nxnative, Keys, Signing, and Tool Folder settings."
+                        )
+                    }
 
                     Spacer()
 
@@ -262,38 +391,11 @@ private struct GeneralSettingsTab: View {
                         manager.loadGames()
                     }
                     .disabled(manager.isBuilding)
-                    .help("Rescan your game sources and built apps")
+                    .help("Rescan your game sources and built games")
                 }
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog(
-            "Reset all settings to defaults?",
-            isPresented: $showResetConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Reset Settings", role: .destructive) {
-                manager.resetPathsToDefaults()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
-                "This resets Save Built Apps To back to Applications and clears your custom Game Sources, NXNative, Keys, Signing, and Tool Folder settings."
-            )
-        }
-        .confirmationDialog(
-            "Delete all existing build folders?",
-            isPresented: $showCleanExistingConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete Permanently", role: .destructive) {
-                manager.cleanAllBuildFolders()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            let sizeText = existingWorkFoldersBytes.map { " (\($0 > 0 ? manager.formatBytes($0) : "0 bytes"))" } ?? " (calculating size…)"
-            Text("This will permanently delete \(totalWorkFolderCount) *_build / *_survey folder(s)\(sizeText) across all games to free disk space. They will be recreated on the next build.")
-        }
     }
 }
 
@@ -302,14 +404,14 @@ private struct BuildToolsSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("NXNative") {
+            Section("Nxnative") {
                 SettingsPathRow(
-                    title: "NXNative Folder",
+                    title: "Nxnative Folder",
                     path: $manager.nxnativeRepoPath,
-                    chooseTitle: "Choose NXNative Folder",
+                    chooseTitle: "Choose Nxnative Folder",
                     chooseDirectories: true,
                     isDisabled: manager.isBuilding,
-                    helperText: "Local nxnative folder used to convert and package games.",
+                    helperText: "Local Nxnative folder used to convert and package games.",
                     isValidOverride: PreflightChecker.isValidRepoRoot(
                         URL(
                             fileURLWithPath: manager.nxnativeRepoPath.trimmingCharacters(
@@ -353,9 +455,10 @@ private struct BuildToolsSettingsTab: View {
                     .disabled(manager.isBuilding)
                     .accessibilityLabel("App Signing Identity")
                     .accessibilityHint("Optional local macOS signing certificate name")
-                    Text("Optional: signs built apps with a local macOS certificate.")
-                        .font(.caption)
+                    Text("Optional: signs built games with a local macOS certificate.")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -373,8 +476,9 @@ private struct BuildToolsSettingsTab: View {
                             "Colon-separated folders searched for build tools like Homebrew or Python"
                         )
                     Text("Extra folders searched for tools like Homebrew or Python (separated by :).")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -404,20 +508,20 @@ private struct BuildToolsSettingsTab: View {
                 Button {
                     manager.pullNXNativeRepoUpdates()
                 } label: {
-                    Label("Update NXNative", systemImage: "arrow.down.circle")
+                    Label("Update Nxnative", systemImage: "arrow.down.circle")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(manager.isBuilding || manager.isPullingRepoUpdates || manager.repoStatus == nil)
-                .help("Download the latest updates for your NXNative folder")
-                .accessibilityLabel("Update NXNative folder")
+                .help("Download the latest updates for your Nxnative folder")
+                .accessibilityLabel("Update Nxnative folder")
             }
 
             if let message = manager.repoUpdateMessage, !message.isEmpty {
                 Text(message)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -489,8 +593,9 @@ private struct SettingsPathRow: View {
 
             if let helperText {
                 Text(helperText)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             SettingsPathStatusLabel(
@@ -556,6 +661,77 @@ private struct SettingsPathStatusLabel: View {
     }
 }
 
+private struct SettingsInlineNotice: View {
+    let message: String
+    let systemImage: String
+    let tint: Color
+
+    var body: some View {
+        Label(message, systemImage: systemImage)
+            .font(.subheadline)
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(DesignSpacing.sm)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(tint.opacity(0.10))
+            )
+    }
+}
+
+private struct RetentionPolicyGuide: View {
+    let selectedPolicy: WorkFolderRetentionPolicy
+
+    private var options: [(policy: WorkFolderRetentionPolicy, description: String)] {
+        [
+            (.keepAll, "Keeps all intermediate files for the fastest rebuilds."),
+            (
+                .keepShaderCacheOnly,
+                "Requests --no-keep-extracted (Mac APFS builds still keep cloned extract/ files)."
+            ),
+            (
+                .deleteAll, "Deletes *_build and *_survey after a build (shared APFS game space stays used)."
+            ),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignSpacing.xs) {
+            ForEach(options, id: \.policy) { option in
+                let isSelected = option.policy == selectedPolicy
+                HStack(alignment: .firstTextBaseline, spacing: DesignSpacing.xs) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.caption)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .accessibilityHidden(true)
+
+                    let titleText = Text("\(option.policy.label):")
+                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                    let descText = Text(option.description)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("\(titleText) \(descText)")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Text(
+                "Failed or cancelled builds always keep their folders. Override per game in Technical Details."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignSpacing.sm)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(DesignSurface.panelChrome)
+        )
+    }
+}
+
 #if DEBUG
     #Preview("Settings — Tabbed") {
         let manager = BuildManager(previewGames: [])
@@ -581,7 +757,7 @@ private struct SettingsPathStatusLabel: View {
         let manager = BuildManager(previewGames: [])
         manager.preflightChecks = [
             PreflightCheckItem(
-                id: "nxnative-repo", title: "NXNative Repository", status: .passed,
+                id: "nxnative-repo", title: "Nxnative Repository", status: .passed,
                 detail: "Found scripts/build_ipa_from_nsp.py & dm/games/settings.tsv", isRequired: true
             ),
             PreflightCheckItem(

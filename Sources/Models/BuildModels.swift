@@ -318,16 +318,62 @@ enum BuildOutputMode: String, CaseIterable {
     }
 }
 
+enum BuildRootMode: String, CaseIterable {
+    case insideSource
+    case custom
+
+    var label: String {
+        switch self {
+        case .insideSource: "Inside Source Folder"
+        case .custom: "Custom Folder"
+        }
+    }
+}
+
+enum WorkFolderRetentionPolicy: String, CaseIterable {
+    case keepAll
+    case keepShaderCacheOnly
+    case deleteAll
+
+    var label: String {
+        switch self {
+        case .keepAll: "Keep All"
+        case .keepShaderCacheOnly: "Keep Shader Cache Only"
+        case .deleteAll: "Delete All"
+        }
+    }
+
+    static func migrated(from rawValue: String?, legacyDeleteAll: Bool) -> WorkFolderRetentionPolicy {
+        if let rawValue, let policy = WorkFolderRetentionPolicy(rawValue: rawValue) {
+            return policy
+        }
+        return legacyDeleteAll ? .deleteAll : .keepAll
+    }
+}
+
 enum PostBuildCleanupPolicy: String, CaseIterable {
     case useDefault
-    case keep
-    case delete
+    case keepAll
+    case keepShaderCacheOnly
+    case deleteAll
+
+    init?(legacyOrRawValue rawValue: String) {
+        switch rawValue {
+        case "keep":
+            self = .keepAll
+        case "delete":
+            self = .deleteAll
+        default:
+            self.init(rawValue: rawValue)
+        }
+    }
 
     var label: String {
         switch self {
         case .useDefault: "Default"
-        case .keep: "Keep Build Folders"
-        case .delete: "Delete Build Folders"
+        case .keepAll: "Keep All"
+        case .keepShaderCacheOnly: "Keep Shader Cache Only"
+        case .deleteAll: "Delete All"
         }
     }
 }
