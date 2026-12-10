@@ -10,23 +10,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Direct Output & Flat Custom Layout:** Standard builds now write directly to the configured output folder (`-o`), and custom output folders support an optional flat layout (`<Folder>/<GameName>.app`) alongside the default subfolder layout.
-- **Configurable Intermediate Build Folder (`--build-root`):** Choose between keeping temporary build folders inside each game's source folder or in a dedicated custom folder (such as a local SSD when game sources live on SMB/NAS).
-- **Granular Intermediate Retention Policy:** Replaced the binary cleanup toggle with a 3-way **After Successful Build** policy (**Keep All**, **Keep Shader Cache Only**, **Delete All**), with seamless migration from previous settings and per-game overrides.
-- **Volume Mount Checks & SMB Reconnect:** Detects unmounted `/Volumes/` drives before building (preventing stray stub folders), surfaces SMB network-volume performance tips, and adds **Reconnect Drive**, **Open Network in Finder**, and an opt-in **Reconnect network drives on launch** setting using saved macOS drive bookmarks.
+- **Direct Output & Flat Custom Layout:** Standard builds write directly to the configured output folder (`-o`). Custom output folders support an optional flat layout (`<Folder>/<GameName>.app`) in addition to the default subfolder layout.
+- **Configurable Intermediate Build Folder (`--build-root`):** Store temporary build files inside each game's source folder or in a dedicated folder (such as a local SSD when game sources are on an SMB/NAS share).
+- **Intermediate Retention Policy:** Replaced the binary cleanup toggle with a 3-way **After Successful Build** policy (**Keep All**, **Keep Shader Cache Only**, or **Delete All**) with per-game overrides.
+- **Volume Mount Checks & SMB Reconnect:** Detects unmounted `/Volumes/` drives before building to prevent stray folders, shows performance tips for SMB network shares, and adds **Reconnect Drive**, **Open Network in Finder**, and an opt-in **Reconnect network drives on launch** setting using saved macOS drive bookmarks.
 
 ### Changed
 
-- **Redesigned Settings & Resizable Window:** Grouped **General** settings into four focused cards (**Game Sources**, **Built Games Output**, **Intermediate Build Files**, and **Actions**), simplified tab names to **General**, **Build Tools**, and **Health Check**, and switched Settings to a taller, resizable window.
-- **Streamlined Onboarding Sheet:** Organized first-run setup into cards with progressive disclosure for advanced output and build options inside a taller, resizable sheet.
-- **Consistent Empty States & Storage Notes:** Unified the empty Game Card with the Game List, Build Queue, and Build Log empty states, and clarified APFS shared-space behavior in **Library Storage** and **Technical Details**.
-- **Updated How-To Guide:** Reorganized `docs/HOWTO.md` with a Table of Contents, plain-English User Guide, Advanced & Technical Reference, and `1024 × 1024 px` icon recommendations.
+- **Settings Layout & Resizable Window:** Grouped **General** settings into **Game Sources**, **Built Games Output**, **Intermediate Build Files**, and **Actions** sections, renamed tabs to **General**, **Build Tools**, and **Health Check**, and made the Settings window taller and resizable.
+- **Onboarding Sheet:** Organized first-run setup into grouped sections with collapsible advanced output and build options inside a taller, resizable sheet.
+- **Empty States & Storage Notes:** Matched the empty Game Card layout to the Game List, Build Queue, and Build Log empty states, and clarified APFS shared-space reporting in Library Storage and Technical Details.
+- **Updated How-To Guide:** Reorganized `docs/HOWTO.md` with a Table of Contents, User Guide, Advanced & Technical Reference, and `1024 × 1024 px` icon guidelines.
 
 ### Fixed
 
-- **SMB Free-Space Reporting:** Fixed **Drive Space** showing zero free space on SMB/network shares by falling back past APFS-only `volumeAvailableCapacityForImportantUsage` to standard filesystem free-space queries.
-- **Built-Game Detection Across Layouts:** Prevented games without `DMTitleID` (such as Switch 2 or custom `build.sh` builds) from appearing as **Not Built** when switching between flat and subfolder custom output layouts.
-- **Delete Dialog Size Calculation & Reset Settings:** Calculated build-folder sizes before opening delete confirmation dialogs so `(calculating size…)` no longer stays stuck, and fixed **Reset Settings…** dialog presentation.
+- **SMB Free-Space Reporting:** Fixed Drive Space reporting zero free space on SMB and network shares by falling back to standard filesystem free-space queries when APFS-only queries are unsupported.
+- **Built-Game Detection Across Layouts:** Fixed titles without a `DMTitleID` (such as Switch 2 or custom `build.sh` builds) showing as **Not Built** when switching between flat and subfolder custom output layouts.
+- **Delete Dialog Size Calculation & Reset Settings:** Calculated build-folder sizes before opening delete confirmation dialogs so `(calculating size…)` no longer hangs, and fixed **Reset Settings…** dialog presentation.
 
 ## [1.3.0] - 2026-12-08
 
