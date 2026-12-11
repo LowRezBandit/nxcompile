@@ -31,9 +31,9 @@ Point nxCompile at your game folders to scan titles, track updates, and queue ba
 
 Place your Switch 1 or 2 `.nsp`, `.xci`, `.nsz`, or `.nup` files in folders. nxCompile splits multi-game dumps into individual titles, groups games with their updates and DLC, and flags when a newer update is ready to rebuild.
 
-### Flexible Output, SMB & Local SSD Workflows
+### Flexible Output, Netword & Local Drive Workflows
 
-nxCompile detects Switch 1 and Switch 2 titles automatically, transforms game artwork into beautiful retna-display macOS icons, and lets you save your games directly to `/Applications` or any folder you want.
+nxCompile detects Switch 1 and Switch 2 titles automatically, transforms game artwork into beautiful retna display macOS icons, and lets you save your games directly to `/Applications` or any folder you want.
 
 If your source game files live on network storage, you can point nxnative to build on a fast local drive, and even reconnect sleeping network drives automatically.
 
