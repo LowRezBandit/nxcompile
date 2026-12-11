@@ -148,7 +148,7 @@ private struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Game Sources") {
+            Section("Game Sources Location") {
                 SettingsPathRow(
                     title: "Game Sources Folder",
                     path: $manager.sourcesPath,
@@ -170,7 +170,7 @@ private struct GeneralSettingsTab: View {
                 VStack(alignment: .leading, spacing: DesignSpacing.xs) {
                     Toggle("Reconnect network drives on launch", isOn: $manager.autoReconnectNetworkDrives)
                         .disabled(manager.isBuilding)
-                        .help("Automatically try to remount saved SMB/network drives when nxCompile opens")
+                        .help("Automatically try to connect saved SMB/network drives when nxCompile opens")
 
                     Text(
                         "Uses saved drive bookmarks to wake sleeping SMB shares on startup. Leave off if you open nxCompile away from your network."
@@ -181,7 +181,7 @@ private struct GeneralSettingsTab: View {
                 }
             }
 
-            Section("Built Games Output") {
+            Section("Built Games Folder") {
                 VStack(alignment: .leading, spacing: DesignSpacing.sm) {
                     Picker("Save Built Games To", selection: $manager.outputMode) {
                         ForEach(BuildOutputMode.allCases, id: \.self) { mode in
@@ -208,15 +208,15 @@ private struct GeneralSettingsTab: View {
                             .help("Reveal /Applications in Finder")
                             .accessibilityLabel("Open Applications folder in Finder")
                         }
-                        Text("New builds are saved directly into /Applications.")
+                        Text("Built games are saved directly into /Applications.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         SettingsPathRow(
-                            title: "Custom Output Folder",
+                            title: "Custom Built Games Folder",
                             path: $manager.customGamesRootPath,
-                            chooseTitle: "Choose Custom Output Folder",
+                            chooseTitle: "Choose Folder",
                             chooseDirectories: true,
                             isDisabled: manager.isBuilding,
                             onReveal: { manager.revealInFinder($0) }
@@ -224,18 +224,18 @@ private struct GeneralSettingsTab: View {
 
                         VStack(alignment: .leading, spacing: DesignSpacing.xs) {
                             Toggle(
-                                "Save games directly in folder without a named subdirectory",
+                                "Save games directly in folder without their own subdirectory",
                                 isOn: $manager.customOutputFlatLayout
                             )
                             .disabled(manager.isBuilding)
                             .help(
-                                "Save new builds directly inside the custom output folder instead of <GameName>/<GameName>.app"
+                                "Save games directly inside the custom output folder instead of <GameName>/<GameName>.app"
                             )
 
                             Text(
                                 manager.useFlatOutputLayout
-                                    ? "New builds are saved directly in this folder (<Folder>/<GameName>.app). Existing games stay where they were built until rebuilt or moved."
-                                    : "New builds are saved in a named subfolder (<Folder>/<GameName>/<GameName>.app). Existing games stay where they were built until rebuilt or moved."
+                                    ? "New games are saved directly in this folder (<Folder>/<GameName>.app). Existing games stay where they were built until rebuilt or moved."
+                                    : "New games are saved in their own (<Folder>/<GameName>/<GameName>.app). Existing games stay where they were built until rebuilt or moved."
                             )
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -253,9 +253,9 @@ private struct GeneralSettingsTab: View {
                 }
             }
 
-            Section("Intermediate Build Files") {
+            Section("Build Scratch Files") {
                 VStack(alignment: .leading, spacing: DesignSpacing.sm) {
-                    Picker("Intermediate Build Folder", selection: $manager.buildRootMode) {
+                    Picker("Scratch File Folder", selection: $manager.buildRootMode) {
                         ForEach(BuildRootMode.allCases, id: \.self) { mode in
                             Text(mode.label).tag(mode)
                         }
@@ -265,7 +265,7 @@ private struct GeneralSettingsTab: View {
 
                     if manager.buildRootMode == .insideSource {
                         Text(
-                            "Intermediate *_build and *_survey folders are created inside each game's source folder."
+                            "*_build and *_survey folders are created inside each game's source folder."
                         )
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -274,20 +274,20 @@ private struct GeneralSettingsTab: View {
                         if PreflightChecker.isNetworkVolume(manager.sourcesURL) {
                             SettingsInlineNotice(
                                 message:
-                                "Game Sources Folder is on a network volume. Choose Custom Folder on a local SSD for faster builds.",
+                                "Game Sources Folder is on a network drive. Choose a fast local drive for faster builds.",
                                 systemImage: "externaldrive.connected.to.line.below",
                                 tint: .orange
                             )
                         }
                     } else {
                         SettingsPathRow(
-                            title: "Custom Build Folder",
+                            title: "Custom Scratch File Folder",
                             path: $manager.customBuildRootPath,
-                            chooseTitle: "Choose Intermediate Build Folder",
+                            chooseTitle: "Choose Folder",
                             chooseDirectories: true,
                             isDisabled: manager.isBuilding,
                             helperText:
-                            "Use a fast local SSD when your Switch game files live on a slower or network drive.",
+                            "Use a fast local drive when your Switch game source files live on a slower or network drive.",
                             onReveal: { manager.revealInFinder($0) }
                         )
 
@@ -312,7 +312,7 @@ private struct GeneralSettingsTab: View {
                     .pickerStyle(.segmented)
                     .disabled(manager.isBuilding)
                     .help(
-                        "Controls whether *_build and *_survey folders are kept, trimmed to shader cache only, or deleted after a successful build"
+                        "Controls whether scratch file folders are kept, trimmed to shader cache only, or deleted after a successful build"
                     )
 
                     RetentionPolicyGuide(selectedPolicy: manager.workFolderRetentionPolicy)
@@ -334,7 +334,7 @@ private struct GeneralSettingsTab: View {
                             Label(
                                 isCalculatingWorkFoldersSize
                                     ? "Calculating Size…"
-                                    : "Delete Existing Build Folders (\(totalWorkFolderCount))…",
+                                    : "Delete Existing Scratch File Folders (\(totalWorkFolderCount))…",
                                 systemImage: "folder.badge.minus"
                             )
                         }
@@ -343,7 +343,7 @@ private struct GeneralSettingsTab: View {
                         .disabled(manager.isBuilding || isCalculatingWorkFoldersSize)
                         .padding(.top, DesignSpacing.xs)
                         .confirmationDialog(
-                            "Delete all existing build folders?",
+                            "Delete all existing scratch file folders?",
                             isPresented: $showCleanExistingConfirm,
                             titleVisibility: .visible
                         ) {
