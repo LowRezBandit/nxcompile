@@ -21,41 +21,41 @@ A native macOS frontend for building and managing Switch games with [nxnative](h
 
 ## Overview
 
-**[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that pipeline in a native macOS app so you can manage a full library without running terminal commands by hand.
+**[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that in a native macOS app so you can manage a full library without running terminal commands yourself.
 
-Point nxCompile at your game folders to scan titles, track updates, queue batch builds, and inspect logs. Defaults work out of the box for newcomers, while per-game overrides, custom `build.sh` scripts, and local SSD build roots give advanced users full control.
+Point nxCompile at your game folders to scan titles, track updates, and queue batch builds. It works out of the box for newcomers, while power users and tweak game overrides, create custom build scripts, and have full control of the entire build process.
 
 ---
 
 ### Library Scanning & Update Tracking
 
-Place your `.nsp`, `.xci`, `.nsz`, or `.nup` files in per-game folders. nxCompile splits multi-game archives into separate titles, groups Base games with their Updates and DLC, and flags when a newer update is ready to rebuild.
+Place your `.nsp`, `.xci`, `.nsz`, or `.nup` files in folders. nxCompile splits multi-game dumps into individual titles, groups games with their updates and DLC, and flags when a newer update is ready to rebuild.
 
 ### Flexible Output, SMB & Local SSD Workflows
 
-nxCompile detects Switch 1 and Switch 2 titles automatically, normalizes game artwork into `1024×1024` macOS icons, and writes built games directly to `/Applications` or a custom folder (in either flat or per-game subfolder layout).
+nxCompile detects Switch 1 and Switch 2 titles automatically, transforms game artwork into beautiful retna-display macOS icons, and lets you save your games directly to `/Applications` or any folder you want.
 
-If your game files live on a NAS or SMB share, you can point **Intermediate Build Folder** to a fast local SSD, guard against unmounted `/Volumes/` drives, and reconnect sleeping shares using saved macOS drive bookmarks.
+If your source game files live on network storage, you can point nxnative to build on a fast local drive, and even reconnect sleeping network drives automatically.
 
 <p align="center">
   <img src="docs/screenshots/general-settings.png" alt="General Settings and Output Paths" width="75%" />
 </p>
 
-### Batch Queue & Live Stage Logs
+### Game Batch Queue & Live Stage Logs
 
-Build a single game or queue your whole library with cancel, retry, and interrupted-queue resume support. Monitor stage-by-stage progress and time estimates in real time, filter logs to warnings or errors, and jump directly to failing lines.
+Build a single game or queue your entire library with cancel, retry, and interrupted-queue resume support. Monitor everything step by step with progress and time estimates in real time, filter the logs to warnings or errors, and jump directly to critical errors.
 
 <p align="center">
   <img src="docs/screenshots/build-queue.png" alt="Batch Build Queue and Live Logs" width="85%" />
 </p>
 
-### Per-Game Overrides & Compatibility Notes
+### Individual Game Overrides & Compatibility Notes
 
-When a title needs custom configuration, you can handle it directly inside nxCompile:
+When a title needs a custom configuration, you can handle it directly inside nxCompile:
 
-- **Built-in `env.txt` & `build.sh` Editors:** Edit per-game `nxnative` environment overrides or custom shell build scripts with automatic `+x` permissions.
-- **Custom `build.sh` Pipelines:** Drop a `build.sh` into any game folder to apply IPS patches, 60 FPS mods, or custom build steps (see [docs/demo-build.sh](docs/demo-build.sh)).
-- **Compatibility Notes & Metadata:** Read per-title `nxnative` `readme.md` notes alongside your library, customize output game names, or override Title IDs before building.
+- **Built-in `env.txt` & `build.sh` Editors:** Edit each games' `nxnative` environment overrides or custom shell build scripts with automatic execute permissions.
+- **Custom `build.sh` Pipelines:** Drop a `build.sh` into any game folder to apply IPS patches, mods, or any custom build steps (see [docs/demo-build.sh](docs/demo-build.sh)).
+- **Compatibility Notes & Metadata:** Read a games' `nxnative` `readme.md` notes alongside your library, customize output game names, or override Title IDs before building.
 
 <p align="center">
   <img src="docs/screenshots/build-override.png" alt="Built-in build.sh Editor" width="85%" />
@@ -71,7 +71,7 @@ When a title needs custom configuration, you can handle it directly inside nxCom
 
 ### Health Check & Storage Management
 
-Verify `nxnative`, Python, Xcode, Metal, and drive mounts in **Settings → Health Check** with one-click automated repairs. Inspect per-drive free space and library disk usage from the sidebar, and choose whether to keep all temporary build folders, keep shader caches, or delete them after successful builds.
+Verify `nxnative`, Python, Xcode, Metal, and folders in **Settings → Health Check** with one-click repairs. Inspect free drive space and library disk usage from the sidebar, and choose whether to keep all temporary build folders, keep shader caches, or delete them entirely after successful builds.
 
 <p align="center">
   <img src="docs/screenshots/health-check.png" alt="Environment Diagnostics and Settings" width="75%" />
@@ -81,7 +81,7 @@ Verify `nxnative`, Python, Xcode, Metal, and drive mounts in **Settings → Heal
 
 ## Works Best with nxLaunch
 
-Built `.app` games work out of the box with **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**, a controller-first macOS game launcher.
+Built nxnative games work out of the box with **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**, a controller-first macOS game launcher.
 
 <br />
 

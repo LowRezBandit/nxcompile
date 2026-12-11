@@ -903,13 +903,30 @@ final class BuildManager {
             }
             guard let self else { return }
 
-            games = loaded
+            let merged = Self.mergingLiveGameState(into: loaded, from: games)
+            games = merged
             isLoadingGames = false
-            resolveResumableQueue(against: loaded)
-            if selectedGameID == nil || !loaded.contains(where: { $0.id == self.selectedGameID }) {
-                selectedGameID = loaded.first?.id
+            resolveResumableQueue(against: merged)
+            if selectedGameID == nil || !merged.contains(where: { $0.id == self.selectedGameID }) {
+                selectedGameID = merged.first?.id
             }
-            scheduleBackgroundMetadataScan(for: loaded)
+            scheduleBackgroundMetadataScan(for: merged)
+        }
+    }
+
+    /// Merges live per-game UI and build state from `current` into freshly scanned entries so
+    /// background scans never overwrite logs, selections, or statuses updated while scanning.
+    static func mergingLiveGameState(into scanned: [GameEntry], from current: [GameEntry]) -> [GameEntry] {
+        guard !current.isEmpty else { return scanned }
+        let liveByID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        return scanned.map { entry in
+            guard let live = liveByID[entry.id] else { return entry }
+            var merged = entry
+            merged.isSelected = live.isSelected
+            merged.status = live.status
+            merged.lastBuildDuration = live.lastBuildDuration
+            merged.log = live.log
+            return merged
         }
     }
 
@@ -1021,10 +1038,11 @@ final class BuildManager {
                         return
                     }
                     if let firstIdx = games.firstIndex(where: { $0.folderURL == job.folderURL }) {
+                        let mergedExpanded = Self.mergingLiveGameState(into: expanded, from: games)
                         games.removeAll { $0.folderURL == job.folderURL }
-                        games.insert(contentsOf: expanded, at: min(firstIdx, games.count))
+                        games.insert(contentsOf: mergedExpanded, at: min(firstIdx, games.count))
                         if let sel = selectedGameID, !self.games.contains(where: { $0.id == sel }) {
-                            selectedGameID = expanded.first?.id ?? games.first?.id
+                            selectedGameID = mergedExpanded.first?.id ?? games.first?.id
                         }
                     }
                 }
@@ -2203,7 +2221,11 @@ final class BuildManager {
                 if followActiveBuild {
                     inspectedLogGameID = id
                 }
-                let activeName = effectiveAppName(for: games[idx])
+                let activeGame = games[idx]
+                let activeName = effectiveAppName(for: activeGame)
+                let retentionPolicy = effectiveWorkFolderRetentionPolicy(for: activeGame)
+                let activeTitleID = effectiveTitleID(for: activeGame)
+                let hasCustomScript = GameScanner.customBuildScriptURL(in: activeGame.folderURL) != nil
                 currentBuildName = activeName
                 currentStepProgress = 0
                 currentStepLabel = ""
@@ -2225,35 +2247,44 @@ final class BuildManager {
                 let header = "=== [#\(nextQueueIdx + 1)] Building \(activeName) ===\n"
                 appendLog(header, for: id)
 
-                let exitCode = await runBuild(for: games[idx])
+                let exitCode = await runBuild(for: activeGame)
                 let elapsed = Date().timeIntervalSince(gameStart)
-                games[idx].lastBuildDuration = elapsed
+                let postBuildGameIdx = games.firstIndex(where: { $0.id == id })
+                if let postBuildGameIdx {
+                    games[postBuildGameIdx].lastBuildDuration = elapsed
+                }
                 let durationStr = formatDuration(elapsed)
 
                 if let finishedQueueIdx = queueItems.firstIndex(where: { $0.id == id }) {
                     queueItems[finishedQueueIdx].duration = elapsed
                     if stopRequested {
                         queueItems[finishedQueueIdx].status = .cancelled
-                        games[idx].status = .cancelled
+                        if let postBuildGameIdx {
+                            games[postBuildGameIdx].status = .cancelled
+                        }
                         appendLog("\n=== Cancelled \(activeName) after \(durationStr) ===\n\n", for: id)
                     } else if cancelCurrentRequested {
                         cancelCurrentRequested = false
                         queueItems[finishedQueueIdx].status = .cancelled
-                        games[idx].status = .cancelled
+                        if let postBuildGameIdx {
+                            games[postBuildGameIdx].status = .cancelled
+                        }
                         appendLog("\n=== Cancelled \(activeName) after \(durationStr) ===\n\n", for: id)
                     } else if exitCode == 0 {
                         succeededCount += 1
                         queueItems[finishedQueueIdx].status = .succeeded
                         queueItems[finishedQueueIdx].progress = 1.0
-                        games[idx].status = .succeeded
-                        appendLog("\n=== Finished \(activeName) (exit 0) in \(durationStr) ===\n\n", for: id)
-                        if GameScanner.customBuildScriptURL(in: games[idx].folderURL) != nil {
-                            await deployBuiltApps(for: games[idx])
+                        if let postBuildGameIdx {
+                            games[postBuildGameIdx].status = .succeeded
                         }
-                        if effectiveWorkFolderRetentionPolicy(for: games[idx]) == .deleteAll {
-                            let gameFolderURL = games[idx].folderURL
+                        appendLog("\n=== Finished \(activeName) (exit 0) in \(durationStr) ===\n\n", for: id)
+                        if hasCustomScript {
+                            await deployBuiltApps(for: postBuildGameIdx.map { games[$0] } ?? activeGame)
+                        }
+                        if retentionPolicy == .deleteAll {
+                            let gameFolderURL = activeGame.folderURL
                             let buildRootURL = customBuildRootURL
-                            let titleID = effectiveTitleID(for: games[idx])
+                            let titleID = activeTitleID
                             let cleanup = await Task.detached(priority: .utility) {
                                 let folders = GameScanner.buildWorkFolders(
                                     in: gameFolderURL,
@@ -2319,8 +2350,8 @@ final class BuildManager {
     }
 
     private func sendCompletionNotification(succeeded: Int, failed: Int, totalDuration: String, singleGameName: String?) {
-        if !NSApp.isActive {
-            NSApp.requestUserAttention(.informationalRequest)
+        if let app = NSApp, !app.isActive {
+            app.requestUserAttention(.informationalRequest)
         }
         guard Bundle.main.bundleIdentifier != nil else { return }
 

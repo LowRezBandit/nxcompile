@@ -1055,4 +1055,140 @@ struct CustomBuildScriptTests {
         manager.resetPathsToDefaults()
         #expect(manager.autoReconnectNetworkDrives == false)
     }
+
+    @Test("mergingLiveGameState preserves live build status, logs, selection, and includes newly scanned games")
+    @MainActor
+    func mergingLiveGameStatePreservesBuildProgress() {
+        let current = [
+            GameEntry(
+                id: "g1",
+                name: "Game 1",
+                folderURL: URL(fileURLWithPath: "/tmp/g1"),
+                sourcePackages: [],
+                hasSwitch2Source: false,
+                isSelected: true,
+                status: .building,
+                lastBuildDuration: 42,
+                log: "=== Building ===\nstep 1\n"
+            ),
+            GameEntry(
+                id: "g2",
+                name: "Game 2",
+                folderURL: URL(fileURLWithPath: "/tmp/g2"),
+                sourcePackages: [],
+                hasSwitch2Source: false,
+                isSelected: false,
+                status: .queued,
+                lastBuildDuration: nil,
+                log: ""
+            ),
+        ]
+        let scanned = [
+            GameEntry(
+                id: "g0",
+                name: "AAA New Game",
+                folderURL: URL(fileURLWithPath: "/tmp/g0"),
+                sourcePackages: [],
+                hasSwitch2Source: false,
+                isSelected: false,
+                status: .idle,
+                lastBuildDuration: nil,
+                log: ""
+            ),
+            GameEntry(
+                id: "g1",
+                name: "Game 1",
+                folderURL: URL(fileURLWithPath: "/tmp/g1"),
+                sourcePackages: [],
+                hasSwitch2Source: false,
+                isSelected: false,
+                status: .idle,
+                lastBuildDuration: nil,
+                log: ""
+            ),
+            GameEntry(
+                id: "g2",
+                name: "Game 2",
+                folderURL: URL(fileURLWithPath: "/tmp/g2"),
+                sourcePackages: [],
+                hasSwitch2Source: false,
+                isSelected: false,
+                status: .idle,
+                lastBuildDuration: nil,
+                log: ""
+            ),
+        ]
+
+        let merged = BuildManager.mergingLiveGameState(into: scanned, from: current)
+        #expect(merged.map(\.id) == ["g0", "g1", "g2"])
+        #expect(merged[0].status == .idle)
+        #expect(merged[1].status == .building)
+        #expect(merged[1].isSelected == true)
+        #expect(merged[1].lastBuildDuration == 42)
+        #expect(merged[1].log == "=== Building ===\nstep 1\n")
+        #expect(merged[2].status == .queued)
+
+        let emptyCurrentMerged = BuildManager.mergingLiveGameState(into: scanned, from: [])
+        #expect(emptyCurrentMerged.map(\.id) == ["g0", "g1", "g2"])
+        #expect(emptyCurrentMerged[1].status == .idle)
+    }
+
+    @Test("queue loop safely updates the active game and builds newly added games when games list is refreshed mid-build")
+    @MainActor
+    func queueLoopHandlesGameListRefreshMidBuild() async throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-refresh-queue-\(UUID().uuidString)")
+        let game1Folder = tempRoot.appendingPathComponent("GameOne")
+        let game2Folder = tempRoot.appendingPathComponent("AAA_GameTwo")
+        try fm.createDirectory(at: game1Folder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: game2Folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let script1 = game1Folder.appendingPathComponent("build.sh")
+        let script2 = game2Folder.appendingPathComponent("build.sh")
+        try "#!/bin/bash\nsleep 0.25\necho \"done-one\"\n".write(to: script1, atomically: true, encoding: .utf8)
+        try "#!/bin/bash\necho \"done-two\"\n".write(to: script2, atomically: true, encoding: .utf8)
+
+        let game1 = GameEntry(
+            id: "GameOne",
+            name: "GameOne",
+            folderURL: game1Folder,
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: script1
+        )
+        let game2 = GameEntry(
+            id: "AAA_GameTwo",
+            name: "AAA_GameTwo",
+            folderURL: game2Folder,
+            sourcePackages: [],
+            hasSwitch2Source: false,
+            customBuildScriptURL: script2
+        )
+
+        let manager = BuildManager(previewGames: [game1])
+        _ = manager.enqueueGames(ids: ["GameOne"], clearCheckboxes: false, startIfIdle: true)
+
+        // Wait until GameOne is actively building, then simulate a refresh that inserts AAA_GameTwo at index 0
+        for _ in 0 ..< 50 where manager.games.first?.status != .building {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(manager.isBuilding)
+        manager.games = BuildManager.mergingLiveGameState(into: [game2, game1], from: manager.games)
+        _ = manager.enqueueGames(ids: ["AAA_GameTwo"], clearCheckboxes: false, startIfIdle: true)
+
+        // Wait for the queue to finish both games
+        for _ in 0 ..< 150 where manager.isBuilding {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        #expect(!manager.isBuilding)
+        let g1 = try #require(manager.games.first(where: { $0.id == "GameOne" }))
+        let g2 = try #require(manager.games.first(where: { $0.id == "AAA_GameTwo" }))
+        #expect(g1.status == .succeeded)
+        #expect(g1.lastBuildDuration != nil)
+        #expect(g1.log.contains("done-one"))
+        #expect(g2.status == .succeeded)
+        #expect(g2.log.contains("done-two"))
+    }
 }

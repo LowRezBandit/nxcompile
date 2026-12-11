@@ -264,7 +264,6 @@ struct SidebarPaneView: View {
             .keyboardShortcut("r", modifiers: .command)
             .help("Refresh game list & build info (⌘R)")
             .accessibilityLabel("Refresh games")
-            .disabled(manager.isBuilding)
 
             Menu {
                 Button("Select Outdated (\(outdatedCount))") {
