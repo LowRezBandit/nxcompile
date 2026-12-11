@@ -23,7 +23,7 @@ A native macOS frontend for building and managing Switch games with [nxnative](h
 
 **[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that in a native macOS app so you can manage a full library without running terminal commands yourself.
 
-Point nxCompile at your game folders to scan titles, track updates, and queue batch builds. It works out of the box for newcomers, while power users and tweak game overrides, create custom build scripts, and have full control of the entire build process.
+Point nxCompile at your game folders to scan titles, track updates, and queue batch builds. It works out of the box for newcomers, while power users can tweak game overrides, create custom build scripts, and have full control of the entire build process.
 
 ---
 
