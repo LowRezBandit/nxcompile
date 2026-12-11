@@ -29,7 +29,7 @@ Point nxCompile at your game folders to scan titles, track updates, and queue ba
 
 ### Library Scanning & Update Tracking
 
-Place your `.nsp`, `.xci`, `.nsz`, or `.nup` files in folders. nxCompile splits multi-game dumps into individual titles, groups games with their updates and DLC, and flags when a newer update is ready to rebuild.
+Place your Switch 1 or 2 `.nsp`, `.xci`, `.nsz`, or `.nup` files in folders. nxCompile splits multi-game dumps into individual titles, groups games with their updates and DLC, and flags when a newer update is ready to rebuild.
 
 ### Flexible Output, SMB & Local SSD Workflows
 
