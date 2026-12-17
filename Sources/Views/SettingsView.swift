@@ -273,8 +273,7 @@ private struct GeneralSettingsTab: View {
 
                         if PreflightChecker.isNetworkVolume(manager.sourcesURL) {
                             SettingsInlineNotice(
-                                message:
-                                "Game Sources Folder is on a network drive. Choose a fast local drive for faster builds.",
+                                message: "Game Sources Folder is on a network drive. Choose a fast local drive for faster builds.",
                                 systemImage: "externaldrive.connected.to.line.below",
                                 tint: .orange
                             )
@@ -286,8 +285,7 @@ private struct GeneralSettingsTab: View {
                             chooseTitle: "Choose Folder",
                             chooseDirectories: true,
                             isDisabled: manager.isBuilding,
-                            helperText:
-                            "Use a fast local drive when your Switch game source files live on a slower or network drive.",
+                            helperText: "Use a fast local drive when your Switch game source files live on a slower or network drive.",
                             onReveal: { manager.revealInFinder($0) }
                         )
 
