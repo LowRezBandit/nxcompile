@@ -4,7 +4,9 @@
 
 # nxCompile
 
-A native macOS frontend for building and managing Switch games with [nxnative](https://github.com/seedds/nxnative).
+### Your Switch library. Native on Mac.
+
+A fast, native macOS frontend for **[nxnative](https://github.com/seedds/nxnative)**—turning your Switch dumps, updates, and DLC into native Apple Silicon apps, ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
 
 [![Platform](https://img.shields.io/badge/macOS-14%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
@@ -13,97 +15,94 @@ A native macOS frontend for building and managing Switch games with [nxnative](h
 
 <br />
 
-<img src="docs/screenshots/main-screen.png" alt="nxCompile Main Window" width="100%" />
+<img src="docs/screenshots/showcase-hero.jpg" alt="nxCompile Main Window" width="100%" />
 
 </div>
 
 ---
 
-## Overview
+## No terminal required. Just your games.
 
-**[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that in a native macOS app so you can manage a full library without running terminal commands yourself.
-
-Point nxCompile at your game folders to scan titles, track updates, and queue batch builds. It works out of the box for newcomers, while power users can tweak game overrides, create custom build scripts, and have full control of the entire build process.
+**[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that entire pipeline in a clean, native macOS app—so you can scan a whole library, track updates and DLC, and queue batch builds with a single click.
 
 ---
 
-### Library Scanning & Update Tracking
+## Drop in your dumps. Watch your library organize itself.
 
-Place your Switch 1 or 2 `.nsp`, `.xci`, `.nsz`, or `.nup` files in folders. nxCompile splits multi-game dumps into individual titles, groups games with their updates and DLC, and flags when a newer update is ready to rebuild.
+Point nxCompile at your Switch 1 or Switch 2 `.nsp`, `.xci`, `.nsz`, or `.nup` files. Multi-game dumps split into individual titles automatically, base games group cleanly with their updates and DLC, and cover art transforms into Retina-ready macOS app icons.
 
-### Flexible Output, Netword & Local Drive Workflows
+- **Instant Warm Startup:** Cached library snapshots load your entire collection immediately—even when a network drive is offline.
+- **Smart Rebuild Alerts:** nxCompile flags when a newer update, newly added DLC, or an updated `nxnative` toolchain is ready.
 
-nxCompile detects Switch 1 and Switch 2 titles automatically, transforms game artwork into beautiful retna display macOS icons, and lets you save your games directly to `/Applications` or any folder you want.
+---
 
-If your source game files live on network storage, you can point nxnative to build on a fast local drive, and even reconnect sleeping network drives automatically.
+## Local SSDs. Network drives. Your rules.
 
-<p align="center">
-  <img src="docs/screenshots/general-settings.png" alt="General Settings and Output Paths" width="75%" />
-</p>
-
-### Game Batch Queue & Live Stage Logs
-
-Build a single game or queue your entire library with cancel, retry, and interrupted-queue resume support. Monitor everything step by step with progress and time estimates in real time, filter the logs to warnings or errors, and jump directly to critical errors.
+- **Direct & Custom Output:** Save built games directly to `/Applications` or any custom folder—with optional flat layout and Retina-ready macOS app icons.
+- **Fast Scratch Builds for NAS Shares:** Keep source dumps on SMB network storage while pointing intermediate builds to a fast local SSD, with automatic drive reconnect on launch.
+- **Smart Cleanup:** Choose to keep all intermediate files, keep only shader caches, or clean up automatically after every successful build.
 
 <p align="center">
-  <img src="docs/screenshots/build-queue.png" alt="Batch Build Queue and Live Logs" width="85%" />
-</p>
-
-### Individual Game Overrides & Compatibility Notes
-
-When a title needs a custom configuration, you can handle it directly inside nxCompile:
-
-- **Built-in `env.txt` & `build.sh` Editors:** Edit each games' `nxnative` environment overrides or custom shell build scripts with automatic execute permissions.
-- **Custom `build.sh` Pipelines:** Drop a `build.sh` into any game folder to apply IPS patches, mods, or any custom build steps (see [docs/demo-build.sh](docs/demo-build.sh)).
-- **Compatibility Notes & Metadata:** Read a games' `nxnative` `readme.md` notes alongside your library, customize output game names, or override Title IDs before building.
-
-<p align="center">
-  <img src="docs/screenshots/build-override.png" alt="Built-in build.sh Editor" width="85%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/env-editor.png" alt="Built-in env.txt Editor" width="85%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/nxnative-readme.png" alt="nxnative Compatibility Notes Viewer" width="85%" />
-</p>
-
-### Health Check & Storage Management
-
-Verify `nxnative`, Python, Xcode, Metal, and folders in **Settings → Health Check** with one-click repairs. Inspect free drive space and library disk usage from the sidebar, and choose whether to keep all temporary build folders, keep shader caches, or delete them entirely after successful builds.
-
-<p align="center">
-  <img src="docs/screenshots/health-check.png" alt="Environment Diagnostics and Settings" width="75%" />
+  <img src="docs/screenshots/showcase-library-storage.jpg" alt="Library Output, Network Drives, and Storage Cleanup" width="72%" />
 </p>
 
 ---
 
-## Works Best with nxLaunch
+## Queue one game. Or your entire library.
 
-Built nxnative games work out of the box with **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**, a controller-first macOS game launcher.
+- **Batch Queue:** Build a single title or queue dozens at once with per-game stages, elapsed time, live ETAs, cancel, retry, and interrupted-queue resume.
+- **Live Stage Logs:** Switch between **Game Log** and **Session Log**, filter to warnings or errors, and jump straight to the line that needs attention.
+- **Update & DLC Tracking:** Automatically detects new updates, newly added DLCs, or newer `nxnative` toolchains so you always know what to rebuild.
 
-<br />
+<p align="center">
+  <img src="docs/screenshots/showcase-queue-logs.jpg" alt="Batch Build Queue and Live Stage Logs" width="80%" />
+</p>
+
+---
+
+## Total control when a game needs it.
+
+When a title calls for custom tweaks, everything lives right inside nxCompile:
+
+- **Built-in `build.sh` & `env.txt` Editors:** Customize per-game `nxnative` environment overrides or write custom shell pipelines with automatic execute permissions.
+- **Mods & Patches:** Drop a `build.sh` into any game folder to apply IPS patches, mods, or custom post-build steps (see [docs/demo-build.sh](docs/demo-build.sh)).
+- **Compatibility Notes:** Read each title's `nxnative` `readme.md` notes right alongside your library, and customize output names or Title IDs before building.
+
+<p align="center">
+  <img src="docs/screenshots/showcase-overrides.jpg" alt="Built-in build.sh Editor, env.txt Editor, and Compatibility Notes" width="100%" />
+</p>
+
+---
+
+## One-click health check.
+
+Verify `nxnative`, Xcode, Metal, Python, and `prod.keys` in **Settings → Health Check** with clear diagnostics and one-click repairs—plus live sidebar storage tracking for your source, output, and build volumes.
+
+<p align="center">
+  <img src="docs/screenshots/showcase-health-check.jpg" alt="Environment Health Check" width="100%" />
+</p>
+
+---
+
+## Better Together: nxCompile + nxLaunch
+
+Once your games are built, pair them with **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**—a sleek, controller-first TV launcher for macOS. Every game you build in **nxCompile** is auto-detected by **nxLaunch**, ready to pick up and play from the couch.
+
+<p align="center">
+  <img src="docs/screenshots/showcase-nxlaunch.jpg" alt="Build with nxCompile and Play in nxLaunch" width="100%" />
+</p>
 
 <div align="center">
 
 <a href="https://github.com/LowRezBandit/nxlaunch">
-  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/Resources/nxLaunch.svg" alt="nxLaunch Icon" width="96" height="96" />
+  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/Resources/nxLaunch.svg" alt="nxLaunch Icon" width="72" height="72" />
 </a>
 
-#### Pair with [nxLaunch](https://github.com/LowRezBandit/nxlaunch)
+**Ready for the big screen?**
 
-<a href="https://github.com/LowRezBandit/nxlaunch">
-  <img src="https://raw.githubusercontent.com/LowRezBandit/nxlaunch/main/docs/screenshots/hero.jpg" alt="nxLaunch TV Launcher" width="75%" />
-</a>
-
-<br />
-
-[![View nxLaunch](https://img.shields.io/badge/View_nxLaunch-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
+[![View nxLaunch](https://img.shields.io/badge/Get_nxLaunch_on_GitHub-1663B8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LowRezBandit/nxlaunch)
 
 </div>
-
-<br />
 
 ---
 

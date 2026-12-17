@@ -8,7 +8,13 @@ struct GameContextMenu: View {
         let highlighted = manager.highlightedGameIDs
         if highlighted.count > 1, highlighted.contains(game.id) {
             Button("Add Selected to Queue (\(highlighted.count))") {
-                manager.enqueueHighlighted(highlighted)
+                _ = manager.enqueueHighlighted(highlighted)
+            }
+
+            if !manager.isBuilding {
+                Button("Stage Selected in Queue (\(highlighted.count))") {
+                    _ = manager.enqueueHighlighted(highlighted, startIfIdle: false)
+                }
             }
 
             Button("Check Selected (\(highlighted.count))") {

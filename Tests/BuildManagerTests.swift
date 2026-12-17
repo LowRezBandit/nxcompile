@@ -1329,4 +1329,46 @@ struct CustomBuildScriptTests {
             mountedVolumeURLs: [URL(fileURLWithPath: "/Volumes/Macintosh HD")]
         ))
     }
+
+    @Test("Queue staging enqueues without starting and moveQueuedItem reorders only queued items")
+    @MainActor
+    func queueStagingAndReordering() {
+        let games = ["GameA", "GameB", "GameC"].map { name in
+            GameEntry(
+                id: name,
+                name: name,
+                folderURL: URL(fileURLWithPath: "/tmp/\(name)"),
+                sourcePackages: [],
+                hasSwitch2Source: false
+            )
+        }
+        let manager = BuildManager(previewGames: games)
+
+        // Stage all 3 without starting
+        let added = manager.enqueueGames(ids: ["GameA", "GameB", "GameC"], clearCheckboxes: false, startIfIdle: false)
+        #expect(added == ["GameA", "GameB", "GameC"])
+        #expect(!manager.isBuilding)
+        #expect(manager.queueItems.map(\.id) == ["GameA", "GameB", "GameC"])
+
+        // Move GameB up -> ["GameB", "GameA", "GameC"]
+        #expect(manager.canMoveQueuedItem(id: "GameB", direction: -1))
+        #expect(!manager.canMoveQueuedItem(id: "GameA", direction: -1))
+        manager.moveQueuedItem(id: "GameB", direction: -1)
+        #expect(manager.queueItems.map(\.id) == ["GameB", "GameA", "GameC"])
+
+        // Drag GameC to GameB -> ["GameC", "GameB", "GameA"]
+        manager.moveQueuedItem(draggedID: "GameC", toTargetID: "GameB")
+        #expect(manager.queueItems.map(\.id) == ["GameC", "GameB", "GameA"])
+
+        // Drag GameC past the last item -> ["GameB", "GameA", "GameC"]
+        manager.moveQueuedItemToEnd(draggedID: "GameC")
+        #expect(manager.queueItems.map(\.id) == ["GameB", "GameA", "GameC"])
+
+        // Finished/building items cannot be crossed or moved
+        manager.queueItems[0].status = .building
+        #expect(!manager.canMoveQueuedItem(id: "GameB", direction: 1))
+        #expect(!manager.canMoveQueuedItem(id: "GameA", direction: -1))
+        manager.moveQueuedItem(draggedID: "GameC", toTargetID: "GameB")
+        #expect(manager.queueItems.map(\.id) == ["GameB", "GameA", "GameC"])
+    }
 }

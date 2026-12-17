@@ -297,6 +297,11 @@ struct SidebarPaneView: View {
                 }
                 .disabled(outdatedCount == 0)
 
+                Button("Stage Checked in Queue (\(checkedVisibleCount))") {
+                    manager.buildSelected(matching: visibleGameIDs, startIfIdle: false)
+                }
+                .disabled(checkedVisibleCount == 0 || manager.isBuilding)
+
                 Divider()
 
                 Button(role: .destructive) {

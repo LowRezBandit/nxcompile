@@ -114,6 +114,15 @@ struct GameMenuActions: View {
                         Label("Build \(displayName)", systemImage: "hammer")
                     }
                 }
+
+                if !manager.isBuilding, game.status != .queued {
+                    Button {
+                        _ = manager.enqueueGames(ids: [game.id], clearCheckboxes: false, startIfIdle: false)
+                    } label: {
+                        let displayName = manager.effectiveAppName(for: game)
+                        Label("Stage \(displayName) in Queue", systemImage: "tray.and.arrow.down")
+                    }
+                }
             }
 
             Divider()

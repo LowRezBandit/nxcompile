@@ -1562,6 +1562,58 @@ final class BuildManager {
         }
     }
 
+    func startStagedQueue() {
+        guard !isBuilding, queueItems.contains(where: { $0.status == .queued }) else { return }
+        startQueueLoop()
+    }
+
+    func canMoveQueuedItem(id: String, direction: Int) -> Bool {
+        guard direction == -1 || direction == 1,
+              let idx = queueItems.firstIndex(where: { $0.id == id }),
+              queueItems[idx].status == .queued
+        else {
+            return false
+        }
+        let targetIdx = idx + direction
+        guard queueItems.indices.contains(targetIdx) else { return false }
+        return queueItems[targetIdx].status == .queued
+    }
+
+    func moveQueuedItem(id: String, direction: Int) {
+        guard canMoveQueuedItem(id: id, direction: direction),
+              let idx = queueItems.firstIndex(where: { $0.id == id })
+        else {
+            return
+        }
+        let targetIdx = idx + direction
+        queueItems.swapAt(idx, targetIdx)
+    }
+
+    func moveQueuedItem(draggedID: String, toTargetID targetID: String) {
+        guard draggedID != targetID,
+              let fromIdx = queueItems.firstIndex(where: { $0.id == draggedID }),
+              let toIdx = queueItems.firstIndex(where: { $0.id == targetID }),
+              queueItems[fromIdx].status == .queued,
+              queueItems[toIdx].status == .queued
+        else {
+            return
+        }
+        let item = queueItems.remove(at: fromIdx)
+        queueItems.insert(item, at: toIdx)
+    }
+
+    func moveQueuedItemToEnd(draggedID: String) {
+        guard let fromIdx = queueItems.firstIndex(where: { $0.id == draggedID }),
+              queueItems[fromIdx].status == .queued,
+              let lastQueuedIdx = queueItems.lastIndex(where: { $0.status == .queued }),
+              fromIdx < lastQueuedIdx
+        else {
+            return
+        }
+        let item = queueItems.remove(at: fromIdx)
+        queueItems.insert(item, at: lastQueuedIdx)
+    }
+
     func retryQueueItem(id: String, startIfIdle: Bool = true) {
         guard let gIdx = games.firstIndex(where: { $0.id == id }) else { return }
         if let existing = queueItems.first(where: { $0.id == id }),
