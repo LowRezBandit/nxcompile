@@ -95,6 +95,7 @@ struct BuildQueueView: View {
                             BuildQueueRow(
                                 index: index + 1,
                                 item: item,
+                                iconURL: game?.iconURL,
                                 iconImage: game?.iconImage,
                                 builtApps: game?.builtAppURLs ?? [],
                                 isInspected: !showCombinedLog && manager.inspectedLogGameID == item.id,
@@ -174,6 +175,7 @@ struct BuildQueueView: View {
 private struct BuildQueueRow: View {
     let index: Int
     let item: BuildQueueItem
+    let iconURL: URL?
     let iconImage: NSImage?
     let builtApps: [URL]
     let isInspected: Bool
@@ -209,13 +211,13 @@ private struct BuildQueueRow: View {
                             .frame(width: 24, alignment: .leading)
                             .fixedSize()
 
-                        if let iconImage {
-                            Image(nsImage: iconImage)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 22, height: 22)
-                                .clipShape(.rect(cornerRadius: 4))
-                        } else {
+                        AsyncGameIconView(
+                            iconURL: iconURL,
+                            fallbackImage: iconImage,
+                            size: 22,
+                            cornerRadius: 4,
+                            pixelSize: 64
+                        ) {
                             Image(systemName: "gamecontroller")
                                 .frame(width: 22, height: 22)
                                 .foregroundStyle(.secondary)

@@ -123,6 +123,11 @@ struct SidebarPaneView: View {
 
     private var unmountedTargetVolumes: [(role: String, volumeName: String, url: URL)] {
         var result: [(String, String, URL)] = []
+        if !manager.games.isEmpty,
+           let vol = PreflightChecker.unmountedVolumeName(for: manager.sourcesURL)
+        {
+            result.append(("Sources", vol, manager.sourcesURL))
+        }
         if let vol = PreflightChecker.unmountedVolumeName(for: manager.gamesRootURL) {
             result.append(("Output", vol, manager.gamesRootURL))
         }
@@ -155,13 +160,22 @@ struct SidebarPaneView: View {
                     .controlSize(.small)
             } else {
                 if hasBookmark {
-                    Button("Reconnect") {
+                    Button("Reconnect Drive") {
                         Task {
                             await manager.reconnectVolumes(interactive: true)
                         }
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+
+                if targets.contains(where: { $0.role == "Sources" }) {
+                    Button("Retry Scan") {
+                        manager.loadGames()
+                    }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .help("Retry scanning the library")
                 }
 
                 Button("Open Finder") {
@@ -253,6 +267,18 @@ struct SidebarPaneView: View {
             systemImage: "gamecontroller",
             badgeCount: manager.games.isEmpty ? nil : manager.games.count
         ) {
+            if !manager.games.isEmpty, manager.isLoadingGames {
+                HStack(spacing: DesignSpacing.xs) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Syncing library…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Syncing library")
+            }
+
             Button {
                 manager.loadGames()
             } label: {
@@ -516,13 +542,13 @@ private struct SidebarGameRow: View {
             .accessibilityLabel("Select \(effectiveName) for batch build")
 
             HStack(spacing: DesignSpacing.sm) {
-                if let img = game.iconImage {
-                    Image(nsImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 34, height: 34)
-                        .clipShape(.rect(cornerRadius: 7))
-                } else {
+                AsyncGameIconView(
+                    iconURL: game.iconURL,
+                    fallbackImage: game.iconImage,
+                    size: 34,
+                    cornerRadius: 7,
+                    pixelSize: 96
+                ) {
                     Image(systemName: "gamecontroller")
                         .frame(width: 34, height: 34)
                         .foregroundStyle(.secondary)

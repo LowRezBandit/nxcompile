@@ -72,6 +72,12 @@ enum BuildFailureDiagnoser {
             action: .openBuildToolsSettings
         ),
         Rule(
+            patterns: ["the split shader tables differ", "shader_pairs.tsv"],
+            title: "Shader Profile Mismatch",
+            summary: "The split shader tables do not match the game profile in NXNative. Check the game/update version or NXNative profile tables.",
+            action: .jumpToError
+        ),
+        Rule(
             patterns: ["build_ipa_from_nsp.py", "nxnative repo", "settings.tsv"],
             title: "NXNative Repository Issue",
             summary: "Required NXNative build scripts were not found. Verify your NXNative folder in Build Tools.",
@@ -85,6 +91,7 @@ enum BuildFailureDiagnoser {
             .split(separator: "\n", omittingEmptySubsequences: true)
             .suffix(150)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.hasPrefix("Running:") && !$0.hasPrefix("=== ") }
 
         for line in lines.reversed() {
             let lower = line.lowercased()

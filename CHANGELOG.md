@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-17
+
+### Added
+
+- **Instant Warm Startup & Offline Library Cache:** Persists a versioned library snapshot (`library_snapshot.json`) so cached games appear immediately on launch and remain browsable with a non-blocking **Reconnect Drive** / **Retry Scan** banner when a network source volume is unmounted.
+- **Icon Thumbnail Cache:** Downscales and caches game cover thumbnails in `~/Library/Caches/nxCompile/icons/` asynchronously, eliminating eager full-size image decoding during library scans.
+- **Toolchain Freshness Indicator:** Compares each built `.app` bundle's `DMChain` and `DMCommit` against the active `nxnative` checkout, showing an informational **Toolchain updated** pill in the Game Card and commit-distance details in the toolchain tooltip.
+
+### Changed
+
+- **Parallel Single-Pass Library Scanner:** Scans game folders concurrently with bounded parallelism, reduces each folder to a single directory read with prefetched attributes, caches `.nup` package headers, and defers recursive `.app` bundle size calculations until a game is inspected.
+- **UI Copy Refinements:** Polished Settings and library status copy.
+
+### Fixed
+
+- **New DLC & Update File Detection:** Detects newly added `.dlc` packages and unversioned or same-version `.update` files dropped into a built game's folder after the `.app` was created.
+- **`prod.keys` Auto-Discovery Edge Cases:** Rejects directories and symlinks during `prod.keys` validation, resolves `<dir>/prod.keys` when a folder path is saved or set via environment variables, and re-runs auto-discovery during preflight checks.
+
 ## [1.4.0] - 2026-12-10
 
 ### Added

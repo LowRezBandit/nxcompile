@@ -408,3 +408,38 @@ struct DiskUsageBarView: View {
             .frame(width: 340)
     }
 #endif
+
+struct AsyncGameIconView<Placeholder: View>: View {
+    let iconURL: URL?
+    let fallbackImage: NSImage?
+    let size: CGFloat
+    let cornerRadius: CGFloat
+    let pixelSize: Int
+    @ViewBuilder let placeholder: () -> Placeholder
+
+    @State private var loadedImage: NSImage?
+
+    var body: some View {
+        Group {
+            if let img = loadedImage ?? fallbackImage {
+                Image(nsImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .clipShape(.rect(cornerRadius: cornerRadius))
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: iconURL) {
+            guard let iconURL else {
+                loadedImage = nil
+                return
+            }
+            let thumb = await IconThumbnailCache.shared.thumbnail(for: iconURL, maxPixelSize: pixelSize)
+            if !Task.isCancelled {
+                loadedImage = thumb
+            }
+        }
+    }
+}

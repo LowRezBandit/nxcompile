@@ -164,6 +164,38 @@ struct PreflightCheckerTests {
             volumesDirectory: volumes
         ) == nil)
 
+        // Directory without prod.keys should be rejected
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: emptyKeysDir.path,
+            environment: [:],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == nil)
+
+        // Symlinked prod.keys should be skipped
+        let symlinkTarget = root.appendingPathComponent("real-prod.keys")
+        let symlinkKeys = root.appendingPathComponent("link-prod.keys")
+        try Data("keydata".utf8).write(to: symlinkTarget)
+        try fm.createSymbolicLink(at: symlinkKeys, withDestinationURL: symlinkTarget)
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: symlinkKeys.path,
+            environment: [:],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == nil)
+
+        // Saved directory containing prod.keys should resolve to <dir>/prod.keys
+        let savedDir = root.appendingPathComponent("saved-dir", isDirectory: true)
+        try fm.createDirectory(at: savedDir, withIntermediateDirectories: true)
+        let savedDirKeys = savedDir.appendingPathComponent("prod.keys")
+        try Data("keydata".utf8).write(to: savedDirKeys)
+        #expect(PreflightChecker.autoDetectProdKeys(
+            savedPath: savedDir.path,
+            environment: [:],
+            homeDirectory: home,
+            volumesDirectory: volumes
+        ) == savedDirKeys.standardizedFileURL.path)
+
         // Volume fallback when home has no valid keys
         let volKeys = volumeKeysDir.appendingPathComponent("prod.keys")
         try Data("keydata".utf8).write(to: volKeys)
@@ -311,5 +343,102 @@ struct PreflightCheckerTests {
         ))
         #expect(!smbCustomChecks.contains { $0.id == "smb-build-root-tip" })
         #expect(smbCustomChecks.first { $0.id == "build-root-folder" }?.status == .passed)
+    }
+
+    @Test("readDMSHChain and classifyFreshness detect shadersStale, behind, upToDate, and notInHistory")
+    func appFreshnessClassification() throws {
+        let fm = FileManager.default
+        let repoDir = fm.temporaryDirectory
+            .appendingPathComponent("nxcompile-freshness-\(UUID().uuidString)", isDirectory: true)
+        let headerDir = repoDir.appendingPathComponent("dm/gfx/nvn", isDirectory: true)
+        try fm.createDirectory(at: headerDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: repoDir) }
+
+        let headerURL = headerDir.appendingPathComponent("dmsh_chain.h")
+        try "#define DMSH_CHAIN \"chain-v2\" // shader ABI\n".write(to: headerURL, atomically: true, encoding: .utf8)
+        #expect(PreflightChecker.readDMSHChain(at: repoDir) == "chain-v2")
+        #expect(PreflightChecker.stripDirtySuffix("abc1234+dirty") == "abc1234")
+
+        func runGit(_ args: [String]) throws -> String {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = args
+            p.currentDirectoryURL = repoDir
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = pipe
+            try p.run()
+            p.waitUntilExit()
+            return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+
+        _ = try runGit(["init"])
+        _ = try runGit(["config", "user.email", "test@example.com"])
+        _ = try runGit(["config", "user.name", "Test"])
+        _ = try runGit(["add", "."])
+        _ = try runGit(["commit", "-m", "initial"])
+        let defaultBranch = try runGit(["rev-parse", "--abbrev-ref", "HEAD"])
+        let firstCommit = try runGit(["rev-parse", "--short=12", "HEAD"])
+
+        // Create an orphan/side branch commit not in main history
+        _ = try runGit(["checkout", "--orphan", "other-branch"])
+        try "side\n".write(to: repoDir.appendingPathComponent("side.txt"), atomically: true, encoding: .utf8)
+        _ = try runGit(["add", "side.txt"])
+        _ = try runGit(["commit", "-m", "side commit"])
+        let sideCommit = try runGit(["rev-parse", "--short=12", "HEAD"])
+
+        _ = try runGit(["checkout", defaultBranch])
+        try "second\n".write(to: repoDir.appendingPathComponent("second.txt"), atomically: true, encoding: .utf8)
+        _ = try runGit(["add", "second.txt"])
+        _ = try runGit(["commit", "-m", "second"])
+        let headCommit = try runGit(["rev-parse", "--short=12", "HEAD"])
+
+        let toolchain = PreflightChecker.readToolchainInfo(at: repoDir, extraPath: "")
+        #expect(toolchain.chain == "chain-v2")
+        #expect(toolchain.headCommit == headCommit)
+
+        func makeArtifact(commit: String, chain: String?) -> BuildArtifactInfo {
+            BuildArtifactInfo(
+                appName: "Test.app",
+                version: "1.0.0",
+                buildDate: Date(),
+                commit: commit,
+                chain: chain,
+                sizeBytes: nil
+            )
+        }
+
+        let stale = PreflightChecker.classifyFreshness(
+            for: makeArtifact(commit: headCommit, chain: "chain-v1"),
+            toolchain: toolchain,
+            repoURL: repoDir,
+            gitPath: "/usr/bin/git"
+        )
+        #expect(stale == .shadersStale(appChain: "chain-v1", repoChain: "chain-v2"))
+
+        let upToDate = PreflightChecker.classifyFreshness(
+            for: makeArtifact(commit: "\(headCommit)+dirty", chain: "chain-v2"),
+            toolchain: toolchain,
+            repoURL: repoDir,
+            gitPath: "/usr/bin/git"
+        )
+        #expect(upToDate == .upToDate)
+
+        let behind = PreflightChecker.classifyFreshness(
+            for: makeArtifact(commit: firstCommit, chain: "chain-v2"),
+            toolchain: toolchain,
+            repoURL: repoDir,
+            gitPath: "/usr/bin/git"
+        )
+        #expect(behind == .behind(commits: 1))
+
+        let notInHistory = PreflightChecker.classifyFreshness(
+            for: makeArtifact(commit: sideCommit, chain: "chain-v2"),
+            toolchain: toolchain,
+            repoURL: repoDir,
+            gitPath: "/usr/bin/git"
+        )
+        #expect(notInHistory == .notInHistory)
     }
 }

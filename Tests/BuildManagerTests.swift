@@ -411,7 +411,7 @@ struct MultiGamePackageTests {
 @Suite("Custom build.sh Override")
 struct CustomBuildScriptTests {
     @Test("scanGames includes folders with only build.sh and ignores build.sh directories")
-    func scanGamesDetectsCustomBuildScript() throws {
+    func scanGamesDetectsCustomBuildScript() async throws {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("nxnb-custom-scan-\(UUID().uuidString)")
         let sourcesDir = tempRoot.appendingPathComponent("sources")
@@ -438,7 +438,7 @@ struct CustomBuildScriptTests {
         )
         try Data().write(to: bothGame.appendingPathComponent("Hybrid [0100ABCD12340000][v0].nsp"))
 
-        let entries = GameScanner.scanGames(
+        let entries = await GameScanner.scanGames(
             sourcesURL: sourcesDir,
             gamesRootURL: gamesDir,
             metadataCache: [:],
@@ -1190,5 +1190,143 @@ struct CustomBuildScriptTests {
         #expect(g1.log.contains("done-one"))
         #expect(g2.status == .succeeded)
         #expect(g2.log.contains("done-two"))
+    }
+
+    @Test("LibrarySnapshot round-trips entries and invalidates on key mismatch")
+    func librarySnapshotRoundTripAndKeyInvalidation() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nxcompile-snapshot-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let snapshotURL = tempRoot.appendingPathComponent("library_snapshot.json")
+        let key = LibrarySnapshotKey(
+            sourcesPath: "/Volumes/NAS/Games",
+            gamesRootPath: "/Applications",
+            flatOutputLayout: true,
+            buildRootPath: ""
+        )
+        let entry = GameEntry(
+            id: "Zelda",
+            name: "Zelda",
+            folderURL: URL(fileURLWithPath: "/Volumes/NAS/Games/Zelda"),
+            iconURL: URL(fileURLWithPath: "/Volumes/NAS/Games/Zelda/icon.png"),
+            sourcePackages: [
+                SourcePackageInfo(
+                    id: "base.nsp",
+                    kinds: [.base],
+                    displayName: "Zelda",
+                    version: "1.0.0",
+                    rawFilename: "base.nsp",
+                    titleID: "0100000000010000"
+                ),
+            ],
+            detectedTitleID: "0100000000010000",
+            hasSwitch2Source: false,
+            isSelected: true,
+            status: .failed(1),
+            buildInfo: [
+                BuildArtifactInfo(
+                    appName: "Zelda.app",
+                    version: "1.0.0",
+                    buildDate: Date(timeIntervalSince1970: 1_700_000_000),
+                    commit: "abc1234",
+                    chain: "v1",
+                    sizeBytes: 1024
+                ),
+            ],
+            builtAppURLs: [URL(fileURLWithPath: "/Applications/Zelda.app")],
+            workFolders: [URL(fileURLWithPath: "/Volumes/NAS/Games/Zelda/build")],
+            availableUpdateVersion: "1.2.0",
+            lastBuildDuration: 42.5,
+            customBuildScriptURL: nil,
+            log: "transient log"
+        )
+
+        let snapshot = LibrarySnapshot(
+            key: key,
+            selectedGameID: "Zelda",
+            entries: [CachedGameEntry(from: entry)]
+        )
+        BuildManager.saveLibrarySnapshot(snapshot, to: snapshotURL)
+
+        let loaded = try #require(BuildManager.loadLibrarySnapshot(for: key, from: snapshotURL))
+        #expect(loaded.selectedGameID == "Zelda")
+        let restored = BuildManager.restoreCachedGames(from: loaded, checkedGameIDs: ["Zelda"])
+        #expect(restored.count == 1)
+        let first = try #require(restored.first)
+        #expect(first.id == "Zelda")
+        #expect(first.isSelected)
+        #expect(first.status == .idle)
+        #expect(first.log.isEmpty)
+        #expect(first.iconImage == nil)
+        #expect(first.buildInfo.count == 1)
+        #expect(first.availableUpdateVersion == "1.2.0")
+
+        // Mismatched keys must invalidate the snapshot
+        #expect(BuildManager.loadLibrarySnapshot(
+            for: LibrarySnapshotKey(
+                sourcesPath: "/Volumes/NAS/Other",
+                gamesRootPath: key.gamesRootPath,
+                flatOutputLayout: key.flatOutputLayout,
+                buildRootPath: key.buildRootPath
+            ),
+            from: snapshotURL
+        ) == nil)
+        #expect(BuildManager.loadLibrarySnapshot(
+            for: LibrarySnapshotKey(
+                sourcesPath: key.sourcesPath,
+                gamesRootPath: "/Users/test/Games",
+                flatOutputLayout: key.flatOutputLayout,
+                buildRootPath: key.buildRootPath
+            ),
+            from: snapshotURL
+        ) == nil)
+        #expect(BuildManager.loadLibrarySnapshot(
+            for: LibrarySnapshotKey(
+                sourcesPath: key.sourcesPath,
+                gamesRootPath: key.gamesRootPath,
+                flatOutputLayout: false,
+                buildRootPath: key.buildRootPath
+            ),
+            from: snapshotURL
+        ) == nil)
+        #expect(BuildManager.loadLibrarySnapshot(
+            for: LibrarySnapshotKey(
+                sourcesPath: key.sourcesPath,
+                gamesRootPath: key.gamesRootPath,
+                flatOutputLayout: key.flatOutputLayout,
+                buildRootPath: "/tmp/build"
+            ),
+            from: snapshotURL
+        ) == nil)
+    }
+
+    @Test("shouldPreserveCachedGamesOnUnmountedSource preserves non-empty cache only when unmounted")
+    func unmountedSourcePreservesCachedGames() {
+        let sourcesURL = URL(fileURLWithPath: "/Volumes/GameNAS/Switch", isDirectory: true)
+        let cachedGame = GameEntry(
+            id: "Metroid",
+            name: "Metroid",
+            folderURL: sourcesURL.appendingPathComponent("Metroid"),
+            sourcePackages: [],
+            hasSwitch2Source: false
+        )
+
+        #expect(BuildManager.shouldPreserveCachedGamesOnUnmountedSource(
+            sourcesURL: sourcesURL,
+            cachedGames: [cachedGame],
+            mountedVolumeURLs: [URL(fileURLWithPath: "/Volumes/Macintosh HD")]
+        ))
+        #expect(!BuildManager.shouldPreserveCachedGamesOnUnmountedSource(
+            sourcesURL: sourcesURL,
+            cachedGames: [cachedGame],
+            mountedVolumeURLs: [URL(fileURLWithPath: "/Volumes/GameNAS")]
+        ))
+        #expect(!BuildManager.shouldPreserveCachedGamesOnUnmountedSource(
+            sourcesURL: sourcesURL,
+            cachedGames: [],
+            mountedVolumeURLs: [URL(fileURLWithPath: "/Volumes/Macintosh HD")]
+        ))
     }
 }

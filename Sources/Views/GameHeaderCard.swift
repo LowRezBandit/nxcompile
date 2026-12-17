@@ -87,6 +87,15 @@ struct GameHeaderCard: View {
                                             .help("Built .app version")
                                     }
 
+                                    if index == 0,
+                                       case let .shadersStale(appChain, repoChain) = manager.appFreshness(for: game)
+                                    {
+                                        MetadataPill(icon: "cpu", text: "Toolchain updated")
+                                            .help(
+                                                "Built with shader chain \(appChain); active nxnative uses \(repoChain)"
+                                            )
+                                    }
+
                                     let metaText: String = {
                                         var items: [String] = []
                                         if let sizeBytes = info.sizeBytes {
@@ -221,13 +230,15 @@ struct GameHeaderCard: View {
             openIconPicker()
         } label: {
             ZStack(alignment: .bottom) {
-                if let img = game.iconImage {
-                    Image(nsImage: img)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: size, height: size)
-                        .clipShape(.rect(cornerRadius: cornerRadius))
-                } else {
+                let hasIcon = game.iconImage != nil || game.iconURL != nil
+
+                AsyncGameIconView(
+                    iconURL: game.iconURL,
+                    fallbackImage: game.iconImage,
+                    size: size,
+                    cornerRadius: cornerRadius,
+                    pixelSize: 512
+                ) {
                     RoundedRectangle(cornerRadius: cornerRadius)
                         .fill(Color.secondary.opacity(0.1))
                         .frame(width: size, height: size)
@@ -243,7 +254,7 @@ struct GameHeaderCard: View {
                         )
                 }
 
-                if isHoveringIcon, game.iconImage != nil {
+                if isHoveringIcon, hasIcon {
                     Label("Replace Icon", systemImage: "photo")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.white)
@@ -268,11 +279,13 @@ struct GameHeaderCard: View {
             handleIconDrop(providers)
         }
         .help(
-            game.iconImage == nil
+            (game.iconImage == nil && game.iconURL == nil)
                 ? "Click or drop an image to add a game icon"
                 : "Click or drop an image to replace the game icon"
         )
-        .accessibilityLabel(game.iconImage == nil ? "Add game icon" : "Replace game icon")
+        .accessibilityLabel(
+            (game.iconImage == nil && game.iconURL == nil) ? "Add game icon" : "Replace game icon"
+        )
         .accessibilityHint(
             "Opens a file picker or accepts a dropped image to save a uniform 1024×1024 macOS icon"
         )
@@ -485,6 +498,18 @@ struct GameHeaderCard: View {
         }
         if let chain = info.chain, !chain.isEmpty {
             parts.append("Build Chain: \(chain)")
+        }
+        switch manager.appFreshness(for: game) {
+        case .upToDate:
+            parts.append("Up to date with nxnative")
+        case let .shadersStale(appChain, repoChain):
+            parts.append("Shaders stale (\(appChain) vs \(repoChain))")
+        case let .behind(commits):
+            parts.append("\(commits) \(commits == 1 ? "commit" : "commits") behind HEAD")
+        case .notInHistory:
+            parts.append("Built on another branch")
+        case .unknown:
+            break
         }
         return parts.joined(separator: " · ")
     }

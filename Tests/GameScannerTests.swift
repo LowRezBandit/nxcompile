@@ -75,6 +75,79 @@ struct GameScannerVersionTests {
         let folder = URL(fileURLWithPath: "/tmp")
         #expect(GameScanner.availableUpdateVersion(for: built, sourcePackages: packages, folderURL: folder) == "v1.2.0")
     }
+
+    @Test("availableUpdateVersion detects newly added DLC and unversioned update files by modification date")
+    func availableUpdateDetectsNewDLCAndUpdateFiles() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory
+            .appendingPathComponent("nxcompile-update-detect-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+
+        let oldDate = Date(timeIntervalSince1970: 1_000_000)
+        let buildDate = Date(timeIntervalSince1970: 2_000_000)
+        let newDate = Date(timeIntervalSince1970: 3_000_000)
+
+        let built = [
+            BuildArtifactInfo(
+                appName: "TestGame",
+                version: "1.2.0",
+                buildDate: buildDate,
+                commit: "abc123",
+                chain: nil,
+                sizeBytes: nil
+            ),
+        ]
+
+        // 1. Old DLC (before buildDate) should NOT recommend an update
+        let oldDLCName = "TestGame [DLC].nsp"
+        let oldDLCURL = folder.appendingPathComponent(oldDLCName)
+        try Data("old".utf8).write(to: oldDLCURL)
+        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: oldDLCURL.path)
+
+        let oldDLCPkg = SourcePackageInfo(
+            id: oldDLCName,
+            kinds: [.dlc],
+            displayName: "TestGame",
+            version: nil,
+            rawFilename: oldDLCName,
+            titleID: nil
+        )
+        #expect(GameScanner.availableUpdateVersion(for: built, sourcePackages: [oldDLCPkg], folderURL: folder) == nil)
+
+        // 2. Newly added DLC (after buildDate) should recommend "DLC"
+        let newDLCName = "TestGame [DLC 2].nsp"
+        let newDLCURL = folder.appendingPathComponent(newDLCName)
+        try Data("new".utf8).write(to: newDLCURL)
+        try fm.setAttributes([.modificationDate: newDate], ofItemAtPath: newDLCURL.path)
+
+        let newDLCPkg = SourcePackageInfo(
+            id: newDLCName,
+            kinds: [.dlc],
+            displayName: "TestGame",
+            version: nil,
+            rawFilename: newDLCName,
+            titleID: nil
+        )
+        #expect(GameScanner.availableUpdateVersion(for: built, sourcePackages: [oldDLCPkg, newDLCPkg], folderURL: folder) == "DLC")
+
+        // 3. Newly added update file alongside an old update file (even without a higher dotted version) should be detected
+        let newUpdateName = "TestGame [Update][v1.2.0].nsp"
+        let newUpdateURL = folder.appendingPathComponent(newUpdateName)
+        try Data("upd".utf8).write(to: newUpdateURL)
+        try fm.setAttributes([.modificationDate: newDate], ofItemAtPath: newUpdateURL.path)
+
+        let newUpdatePkg = SourcePackageInfo(
+            id: newUpdateName,
+            kinds: [.update],
+            displayName: "TestGame",
+            version: "v1.2.0",
+            rawFilename: newUpdateName,
+            titleID: nil
+        )
+        #expect(GameScanner.availableUpdateVersion(for: built, sourcePackages: [newUpdatePkg], folderURL: folder) == "v1.2.0")
+        #expect(GameScanner.availableUpdateVersion(for: built, sourcePackages: [newUpdatePkg, newDLCPkg], folderURL: folder) == "v1.2.0 + DLC")
+    }
 }
 
 @Suite("Icon Discovery & Normalization")
@@ -399,7 +472,7 @@ struct IconDiscoveryTests {
     }
 
     @Test("scanGames matches built .app by DMTitleID when bundle name differs from source folder")
-    func scanGamesMatchesBuiltAppByDMTitleID() throws {
+    func scanGamesMatchesBuiltAppByDMTitleID() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory
             .appendingPathComponent("nxcompile-tid-match-\(UUID().uuidString)", isDirectory: true)
@@ -420,7 +493,7 @@ struct IconDiscoveryTests {
         let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try plistData.write(to: appContents.appendingPathComponent("Info.plist"))
 
-        let games = GameScanner.scanGames(
+        let games = await GameScanner.scanGames(
             sourcesURL: sources,
             gamesRootURL: appsDir,
             flatOutputLayout: true,
@@ -445,7 +518,7 @@ struct IconDiscoveryTests {
     }
 
     @Test("scanGames detects built .app in both flat and nested custom output folders")
-    func scanGamesCustomFlatAndNestedLayouts() throws {
+    func scanGamesCustomFlatAndNestedLayouts() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("nxnative-layout-scan-\(UUID().uuidString)", isDirectory: true)
         let sources = root.appendingPathComponent("Sources", isDirectory: true)
@@ -469,7 +542,7 @@ struct IconDiscoveryTests {
         try plistData.write(to: flatAppContents.appendingPathComponent("Info.plist"))
         try plistData.write(to: nestedAppContents.appendingPathComponent("Info.plist"))
 
-        let flatGames = GameScanner.scanGames(
+        let flatGames = await GameScanner.scanGames(
             sourcesURL: sources,
             gamesRootURL: flatOutput,
             flatOutputLayout: true,
@@ -482,7 +555,7 @@ struct IconDiscoveryTests {
         #expect(flatEntry.buildInfo.first?.version == "2.0.0")
         #expect(flatEntry.builtAppURLs == [flatOutput.appendingPathComponent("Test Game.app")])
 
-        let nestedGames = GameScanner.scanGames(
+        let nestedGames = await GameScanner.scanGames(
             sourcesURL: sources,
             gamesRootURL: nestedOutput,
             flatOutputLayout: false,
@@ -497,7 +570,7 @@ struct IconDiscoveryTests {
     }
 
     @Test("buildWorkFolders matches titleID in shared custom build root without affecting other games")
-    func buildWorkFoldersSharedBuildRootAndCleanup() throws {
+    func buildWorkFoldersSharedBuildRootAndCleanup() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("nxnative-buildroot-scan-\(UUID().uuidString)", isDirectory: true)
         let sources = root.appendingPathComponent("Sources", isDirectory: true)
@@ -528,7 +601,7 @@ struct IconDiscoveryTests {
         try fm.createDirectory(at: buildB, withIntermediateDirectories: true)
         try fm.createDirectory(at: legacyA, withIntermediateDirectories: true)
 
-        let scanned = GameScanner.scanGames(
+        let scanned = await GameScanner.scanGames(
             sourcesURL: sources,
             gamesRootURL: gamesOut,
             flatOutputLayout: true,
@@ -555,7 +628,7 @@ struct IconDiscoveryTests {
     }
 
     @Test("scanGames falls back to alternate layout by appName when DMTitleID is absent")
-    func scanGamesAlternateLayoutFallbackWithoutDMTitleID() throws {
+    func scanGamesAlternateLayoutFallbackWithoutDMTitleID() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("nxnative-altlayout-\(UUID().uuidString)", isDirectory: true)
         let sources = root.appendingPathComponent("Sources", isDirectory: true)
@@ -576,7 +649,7 @@ struct IconDiscoveryTests {
         let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try plistData.write(to: nestedAppContents.appendingPathComponent("Info.plist"))
 
-        let games = GameScanner.scanGames(
+        let games = await GameScanner.scanGames(
             sourcesURL: sources,
             gamesRootURL: gamesOut,
             flatOutputLayout: true,
@@ -590,5 +663,159 @@ struct IconDiscoveryTests {
         #expect(entry.buildInfo.count == 1)
         #expect(entry.buildInfo.first?.version == "1.0.0")
         #expect(entry.builtAppURLs == [gamesOut.appendingPathComponent("Mario Kart World/Mario Kart World.app")])
+    }
+
+    @Test("scanGames produces deterministic order across concurrent folder scans")
+    func scanGamesDeterministicOrdering() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-order-\(UUID().uuidString)", isDirectory: true)
+        let sources = root.appendingPathComponent("Sources", isDirectory: true)
+        let gamesOut = root.appendingPathComponent("GamesOut", isDirectory: true)
+        try fm.createDirectory(at: sources, withIntermediateDirectories: true)
+        try fm.createDirectory(at: gamesOut, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let names = ["Zelda", "alpha", "Mario", "beta", "Donkey Kong", "Xenoblade", "Bayonetta", "Metroid"]
+        for name in names {
+            let folder = sources.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data([0x00]).write(to: folder.appendingPathComponent("\(name).nsp"))
+        }
+
+        let games = await GameScanner.scanGames(
+            sourcesURL: sources,
+            gamesRootURL: gamesOut,
+            metadataCache: [:],
+            previousByID: [:],
+            savedChecked: [],
+            useSavedChecked: false
+        )
+
+        let expected = names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        #expect(games.map(\.name) == expected)
+    }
+
+    @Test("FolderSnapshot matches direct filesystem parsing for packages, build.sh, icons, and work folders")
+    func folderSnapshotParity() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-snapshot-parity-\(UUID().uuidString)", isDirectory: true)
+        let folder = root.appendingPathComponent("TestGame", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let nspURL = folder.appendingPathComponent("TestGame [01001B300B9BE000][v0].nsp")
+        try Data("payload".utf8).write(to: nspURL)
+        try "#!/bin/zsh\necho hi\n".write(to: folder.appendingPathComponent("build.sh"), atomically: true, encoding: .utf8)
+        let workDir = folder.appendingPathComponent("01001b300b9be000_build", isDirectory: true)
+        try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+
+        let snapshot = try #require(GameScanner.FolderSnapshot(folderURL: folder))
+        #expect(GameScanner.parseSourcePackages(in: folder, metadataCache: [:], snapshot: snapshot)
+            == GameScanner.parseSourcePackages(in: folder, metadataCache: [:]))
+        #expect(GameScanner.customBuildScriptURL(in: folder, snapshot: snapshot)?.standardizedFileURL
+            == GameScanner.customBuildScriptURL(in: folder)?.standardizedFileURL)
+        #expect(GameScanner.buildWorkFolders(in: folder, snapshot: snapshot).map(\.standardizedFileURL)
+            == GameScanner.buildWorkFolders(in: folder).map(\.standardizedFileURL))
+        let directSig = try #require(GameScanner.fileSignature(for: nspURL))
+        let snapSig = try #require(GameScanner.fileSignature(for: nspURL, snapshot: snapshot))
+        #expect(snapSig.size == directSig.size)
+        #expect(abs(snapSig.modTime - directSig.modTime) < 0.001)
+    }
+
+    @Test("parseSourcePackages reuses cached .nup metadata when size and mtime match")
+    func nupMetadataCacheHit() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-nup-cache-\(UUID().uuidString)", isDirectory: true)
+        let folder = root.appendingPathComponent("Switch2Game", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let nupURL = folder.appendingPathComponent("Game.nup")
+        try Data("not-a-real-nup-header".utf8).write(to: nupURL)
+        let sig = try #require(GameScanner.fileSignature(for: nupURL))
+
+        let cachedRecord = PackageContentRecord(
+            kind: "Patch",
+            titleID: "0400123456780000",
+            version: 65536
+        )
+        let cache: [String: CachedPackageMetadata] = [
+            nupURL.path: CachedPackageMetadata(
+                fileSize: sig.size,
+                modTime: sig.modTime,
+                contents: [cachedRecord]
+            ),
+        ]
+
+        let packages = GameScanner.parseSourcePackages(in: folder, metadataCache: cache)
+        let pkg = try #require(packages.first)
+        #expect(pkg.kinds == [.update])
+        #expect(pkg.titleID == "0400123456780000")
+    }
+
+    @Test("readBuildArtifactInfo defers bundle size walk when skipBundleSize is true")
+    func deferredBundleSize() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-skip-size-\(UUID().uuidString)", isDirectory: true)
+        let appContents = root.appendingPathComponent("TestGame.app/Contents", isDirectory: true)
+        let macOSDir = appContents.appendingPathComponent("MacOS", isDirectory: true)
+        try fm.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let plist: [String: Any] = [
+            "CFBundleDisplayName": "TestGame",
+            "CFBundleShortVersionString": "1.0.0",
+            "CFBundleExecutable": "nxnative",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: appContents.appendingPathComponent("Info.plist"))
+        try Data(repeating: 0xAA, count: 8192).write(to: macOSDir.appendingPathComponent("nxnative"))
+
+        let appURL = root.appendingPathComponent("TestGame.app")
+        let skipped = try #require(GameScanner.readBuildArtifactInfo(at: appURL, skipBundleSize: true))
+        #expect(skipped.info.sizeBytes == nil)
+
+        let full = try #require(GameScanner.readBuildArtifactInfo(at: appURL, skipBundleSize: false))
+        #expect((full.info.sizeBytes ?? 0) > 0)
+    }
+
+    @Test("IconThumbnailCache caches downscaled thumbnails and invalidates when mtime changes")
+    func iconThumbnailCacheInvalidation() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nxnative-thumb-cache-\(UUID().uuidString)", isDirectory: true)
+        let cacheDir = root.appendingPathComponent("cache", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let iconURL = root.appendingPathComponent("icon.png")
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = try #require(CGContext(
+            data: nil,
+            width: 512,
+            height: 512,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(red: 0.2, green: 0.6, blue: 0.9, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+        let cgImg = try #require(ctx.makeImage())
+        let pngData = try #require(NSBitmapImageRep(cgImage: cgImg).representation(using: .png, properties: [:]))
+        try pngData.write(to: iconURL)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: iconURL.path)
+
+        let cache = IconThumbnailCache(cacheDirectory: cacheDir)
+        let thumb1 = try #require(await cache.thumbnail(for: iconURL, maxPixelSize: 96))
+        #expect(thumb1.size.width <= 96)
+        let cachedFiles1 = try fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil)
+        #expect(cachedFiles1.count == 1)
+
+        // Updating mtime must produce a new cache key and new thumbnail entry
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_001_000)], ofItemAtPath: iconURL.path)
+        let thumb2 = try #require(await cache.thumbnail(for: iconURL, maxPixelSize: 96))
+        #expect(thumb2.size.width <= 96)
+        let cachedFiles2 = try fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil)
+        #expect(cachedFiles2.count == 2)
     }
 }

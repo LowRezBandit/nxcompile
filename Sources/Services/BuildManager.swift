@@ -19,6 +19,15 @@ final class BuildManager {
                 if !highlightedGameIDs.contains(selectedGameID) {
                     highlightedGameIDs = [selectedGameID]
                 }
+                if let game = games.first(where: { $0.id == selectedGameID }),
+                   game.buildInfo.contains(where: { $0.sizeBytes == nil }),
+                   FileManager.default.fileExists(atPath: game.folderURL.path)
+                {
+                    let targetID = selectedGameID
+                    Task { [weak self] in
+                        await self?.refreshBuildInfo(for: targetID)
+                    }
+                }
             } else if !highlightedGameIDs.isEmpty {
                 highlightedGameIDs = []
             }
@@ -68,6 +77,9 @@ final class BuildManager {
     var repairSucceeded: Bool?
     private let repairRunner = PreflightRepairRunner()
     var repoStatus: NXNativeRepoStatus?
+    var toolchainInfo: NXNativeToolchainInfo?
+    var appFreshnessByGameID: [String: AppFreshness] = [:]
+    private var freshnessTask: Task<Void, Never>?
     var isPullingRepoUpdates: Bool = false
     var repoUpdateMessage: String?
     var showOnboardingSheet: Bool = false
@@ -267,6 +279,7 @@ final class BuildManager {
     private var logLineBuffer = ""
     private var metadataCache: [String: CachedPackageMetadata] = [:]
     private var loadGamesTask: Task<Void, Never>?
+    private var activeSnapshotKey: LibrarySnapshotKey?
     private var metadataScanTask: Task<Void, Never>?
     private var buildActivity: NSObjectProtocol?
 
@@ -496,7 +509,7 @@ final class BuildManager {
         UserDefaults.standard.set(checked, forKey: DefaultsKey.checkedGameIDs)
     }
 
-    private static var metadataCacheURL: URL? {
+    private nonisolated static var appSupportDirectoryURL: URL? {
         guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
@@ -504,10 +517,71 @@ final class BuildManager {
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         } catch {
-            logger.error("Failed to create metadata cache directory: \(error.localizedDescription)")
+            logger.error("Failed to create cache directory: \(error.localizedDescription)")
             return nil
         }
-        return dir.appendingPathComponent("package_metadata.json")
+        return dir
+    }
+
+    private static var metadataCacheURL: URL? {
+        appSupportDirectoryURL?.appendingPathComponent("package_metadata.json")
+    }
+
+    nonisolated static var librarySnapshotURL: URL? {
+        appSupportDirectoryURL?.appendingPathComponent("library_snapshot.json")
+    }
+
+    var currentSnapshotKey: LibrarySnapshotKey {
+        LibrarySnapshotKey(
+            sourcesPath: sourcesURL.standardizedFileURL.path,
+            gamesRootPath: gamesRootURL.standardizedFileURL.path,
+            flatOutputLayout: useFlatOutputLayout,
+            buildRootPath: customBuildRootURL?.standardizedFileURL.path ?? ""
+        )
+    }
+
+    nonisolated static func loadLibrarySnapshot(
+        for key: LibrarySnapshotKey,
+        from url: URL? = nil
+    ) -> LibrarySnapshot? {
+        guard let url = url ?? librarySnapshotURL,
+              let data = try? Data(contentsOf: url),
+              let snapshot = try? JSONDecoder().decode(LibrarySnapshot.self, from: data),
+              snapshot.version == LibrarySnapshot.currentVersion,
+              snapshot.key == key
+        else {
+            return nil
+        }
+        return snapshot
+    }
+
+    nonisolated static func saveLibrarySnapshot(
+        _ snapshot: LibrarySnapshot,
+        to url: URL? = nil
+    ) {
+        guard let url = url ?? librarySnapshotURL else { return }
+        do {
+            let data = try JSONEncoder().encode(snapshot)
+            try data.write(to: url, options: [.atomic])
+        } catch {
+            logger.error("Failed to save library snapshot: \(error.localizedDescription)")
+        }
+    }
+
+    nonisolated static func restoreCachedGames(
+        from snapshot: LibrarySnapshot,
+        checkedGameIDs: Set<String>
+    ) -> [GameEntry] {
+        snapshot.entries.map { $0.toGameEntry(isSelected: checkedGameIDs.contains($0.id)) }
+    }
+
+    nonisolated static func shouldPreserveCachedGamesOnUnmountedSource(
+        sourcesURL: URL,
+        cachedGames: [GameEntry],
+        mountedVolumeURLs: [URL]? = nil
+    ) -> Bool {
+        !cachedGames.isEmpty
+            && PreflightChecker.unmountedVolumeName(for: sourcesURL, mountedVolumeURLs: mountedVolumeURLs) != nil
     }
 
     private func loadMetadataCache() {
@@ -549,10 +623,11 @@ final class BuildManager {
     }
 
     func runPreflightChecks() {
+        let initialKeysPath = prodKeysPath
         let config = PreflightChecker.Configuration(
             sourcesPath: sourcesPath,
             nxnativeRepoPath: nxnativeRepoPath,
-            prodKeysPath: prodKeysPath,
+            prodKeysPath: initialKeysPath,
             extraPath: extraPath,
             gamesRootPath: gamesRootURL.path,
             buildRootMode: buildRootMode,
@@ -560,10 +635,26 @@ final class BuildManager {
         )
         isRunningPreflight = true
         Task { [weak self] in
-            let checks = await Task.detached(priority: .utility) {
-                PreflightChecker.runChecks(config: config)
+            let (checks, detectedKeys) = await Task.detached(priority: .utility) {
+                var effectiveConfig = config
+                let detected = PreflightChecker.autoDetectProdKeys(savedPath: config.prodKeysPath)
+                if let detected {
+                    effectiveConfig = PreflightChecker.Configuration(
+                        sourcesPath: config.sourcesPath,
+                        nxnativeRepoPath: config.nxnativeRepoPath,
+                        prodKeysPath: detected,
+                        extraPath: config.extraPath,
+                        gamesRootPath: config.gamesRootPath,
+                        buildRootMode: config.buildRootMode,
+                        customBuildRootPath: config.customBuildRootPath
+                    )
+                }
+                return (PreflightChecker.runChecks(config: effectiveConfig), detected)
             }.value
             guard let self else { return }
+            if let detectedKeys, prodKeysPath == initialKeysPath, prodKeysPath != detectedKeys {
+                prodKeysPath = detectedKeys
+            }
             preflightChecks = checks
             lastPreflightCheckDate = Date()
             isRunningPreflight = false
@@ -662,7 +753,38 @@ final class BuildManager {
             repoStatus = status
             isPullingRepoUpdates = false
             runPreflightChecks()
+            refreshAppFreshness()
         }
+    }
+
+    func refreshAppFreshness() {
+        freshnessTask?.cancel()
+        let currentGames = games
+        guard !currentGames.isEmpty else {
+            appFreshnessByGameID = [:]
+            return
+        }
+        let repoURL = nxnativeRepoURL
+        let extra = extraPath
+        freshnessTask = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                PreflightChecker.evaluateLibraryFreshness(
+                    games: currentGames,
+                    repoURL: repoURL,
+                    extraPath: extra
+                )
+            }.value
+            if Task.isCancelled {
+                return
+            }
+            guard let self else { return }
+            toolchainInfo = result.toolchain
+            appFreshnessByGameID = result.freshnessByGameID
+        }
+    }
+
+    func appFreshness(for game: GameEntry) -> AppFreshness {
+        appFreshnessByGameID[game.id] ?? .unknown
     }
 
     func effectiveIsSwitch2(for game: GameEntry) -> Bool {
@@ -867,10 +989,35 @@ final class BuildManager {
         let gamesRootURL = gamesRootURL
         let flatOutputLayout = useFlatOutputLayout
         let buildRootURL = customBuildRootURL
+        let snapshotKey = currentSnapshotKey
         let metadataCache = metadataCache
         let appNameOverrides = appNameOverrides
         let titleIDOverrides = titleIDOverrides
         let savedChecked = Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.checkedGameIDs) ?? [])
+
+        if activeSnapshotKey != snapshotKey {
+            games = []
+            activeSnapshotKey = snapshotKey
+        }
+
+        if games.isEmpty, let snapshot = Self.loadLibrarySnapshot(for: snapshotKey) {
+            let restored = Self.restoreCachedGames(from: snapshot, checkedGameIDs: savedChecked)
+            if !restored.isEmpty {
+                games = restored
+                refreshAppFreshness()
+                if selectedGameID == nil || !restored.contains(where: { $0.id == self.selectedGameID }) {
+                    if let cachedSelected = snapshot.selectedGameID,
+                       restored.contains(where: { $0.id == cachedSelected })
+                    {
+                        selectedGameID = cachedSelected
+                    } else {
+                        selectedGameID = restored.first?.id
+                    }
+                }
+            }
+        }
+
+        let hasCachedGames = !games.isEmpty
         let previousByID = Dictionary(uniqueKeysWithValues: games.map {
             ($0.id, GameScanner.ExistingGameState(
                 isSelected: $0.isSelected,
@@ -883,25 +1030,45 @@ final class BuildManager {
         isLoadingGames = true
 
         loadGamesTask = Task { [weak self] in
-            let loaded = await Task.detached(priority: .userInitiated) {
-                GameScanner.scanGames(
-                    sourcesURL: sourcesURL,
-                    gamesRootURL: gamesRootURL,
-                    flatOutputLayout: flatOutputLayout,
-                    buildRootURL: buildRootURL,
-                    metadataCache: metadataCache,
-                    appNameOverrides: appNameOverrides,
-                    titleIDOverrides: titleIDOverrides,
-                    previousByID: previousByID,
-                    savedChecked: savedChecked,
-                    useSavedChecked: useSavedChecked
-                )
-            }.value
+            let scanResult: (games: [GameEntry], discoveredNupMetadata: [String: CachedPackageMetadata])? =
+                await Task.detached(priority: .userInitiated) {
+                    if hasCachedGames,
+                       PreflightChecker.unmountedVolumeName(for: sourcesURL) != nil
+                    {
+                        return nil
+                    }
+                    return await GameScanner.scanGamesWithMetadata(
+                        sourcesURL: sourcesURL,
+                        gamesRootURL: gamesRootURL,
+                        flatOutputLayout: flatOutputLayout,
+                        buildRootURL: buildRootURL,
+                        metadataCache: metadataCache,
+                        appNameOverrides: appNameOverrides,
+                        titleIDOverrides: titleIDOverrides,
+                        previousByID: previousByID,
+                        savedChecked: savedChecked,
+                        useSavedChecked: useSavedChecked
+                    )
+                }.value
 
             if Task.isCancelled {
                 return
             }
             guard let self else { return }
+
+            guard let scanResult else {
+                isLoadingGames = false
+                return
+            }
+
+            if !scanResult.discoveredNupMetadata.isEmpty {
+                for (path, meta) in scanResult.discoveredNupMetadata {
+                    self.metadataCache[path] = meta
+                }
+                saveMetadataCache()
+            }
+
+            let loaded = scanResult.games
 
             let merged = Self.mergingLiveGameState(into: loaded, from: games)
             games = merged
@@ -910,6 +1077,17 @@ final class BuildManager {
             if selectedGameID == nil || !merged.contains(where: { $0.id == self.selectedGameID }) {
                 selectedGameID = merged.first?.id
             }
+
+            let snapshot = LibrarySnapshot(
+                key: snapshotKey,
+                selectedGameID: selectedGameID,
+                entries: merged.map(CachedGameEntry.init)
+            )
+            Task.detached(priority: .utility) {
+                Self.saveLibrarySnapshot(snapshot)
+            }
+
+            refreshAppFreshness()
             scheduleBackgroundMetadataScan(for: merged)
         }
     }
@@ -1083,6 +1261,7 @@ final class BuildManager {
         games[idx].workFolders = refreshed.2
         games[idx].availableUpdateVersion = refreshed.3
         diskUsageCache.removeValue(forKey: gameID)
+        refreshAppFreshness()
     }
 
     func selectAll(_ selected: Bool, matching ids: Set<String>? = nil) {

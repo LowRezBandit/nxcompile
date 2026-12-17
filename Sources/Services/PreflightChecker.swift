@@ -299,9 +299,20 @@ enum PreflightChecker {
 
         func validKeyFile(_ path: String) -> Bool {
             let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            var isDir: ObjCBool = false
             guard !trimmed.isEmpty,
-                  fm.isReadableFile(atPath: trimmed),
-                  let attrs = try? fm.attributesOfItem(atPath: trimmed),
+                  fm.fileExists(atPath: trimmed, isDirectory: &isDir),
+                  !isDir.boolValue,
+                  fm.isReadableFile(atPath: trimmed)
+            else {
+                return false
+            }
+            let url = URL(fileURLWithPath: trimmed)
+            let resourceValues = try? url.resourceValues(forKeys: [.isSymbolicLinkKey])
+            if resourceValues?.isSymbolicLink == true {
+                return false
+            }
+            guard let attrs = try? fm.attributesOfItem(atPath: trimmed),
                   let size = attrs[.size] as? NSNumber,
                   size.int64Value > 0
             else {
@@ -310,13 +321,29 @@ enum PreflightChecker {
             return true
         }
 
-        if let savedPath, validKeyFile(savedPath) {
-            return URL(fileURLWithPath: savedPath).standardizedFileURL.path
+        func resolveKeyFileOrDirectory(_ path: String) -> String? {
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            if validKeyFile(trimmed) {
+                return URL(fileURLWithPath: trimmed).standardizedFileURL.path
+            }
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: trimmed, isDirectory: &isDir), isDir.boolValue {
+                let nested = URL(fileURLWithPath: trimmed).appendingPathComponent("prod.keys").path
+                if validKeyFile(nested) {
+                    return URL(fileURLWithPath: nested).standardizedFileURL.path
+                }
+            }
+            return nil
+        }
+
+        if let savedPath, let resolved = resolveKeyFileOrDirectory(savedPath) {
+            return resolved
         }
 
         for envKey in ["PROD_KEYS", "DM_KEYS"] {
-            if let envPath = environment[envKey], validKeyFile(envPath) {
-                return URL(fileURLWithPath: envPath).standardizedFileURL.path
+            if let envPath = environment[envKey], let resolved = resolveKeyFileOrDirectory(envPath) {
+                return resolved
             }
         }
 
@@ -668,6 +695,170 @@ enum PreflightChecker {
         let hash = hashResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !branch.isEmpty, !hash.isEmpty else { return nil }
         return NXNativeRepoStatus(branch: branch, commitHash: hash)
+    }
+
+    static func stripDirtySuffix(_ commit: String) -> String {
+        var cleaned = commit.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["+dirty", "-dirty"] where cleaned.hasSuffix(suffix) {
+            cleaned = String(cleaned.dropLast(suffix.count))
+        }
+        return cleaned
+    }
+
+    static func readDMSHChain(at repoURL: URL) -> String? {
+        let headerURL = repoURL.appendingPathComponent("dm/gfx/nvn/dmsh_chain.h")
+        guard let content = try? String(contentsOf: headerURL, encoding: .utf8) else {
+            return nil
+        }
+        for rawLine in content.split(whereSeparator: \.isNewline) {
+            var line = String(rawLine)
+            if let commentRange = line.range(of: "//") {
+                line = String(line[..<commentRange.lowerBound])
+            }
+            if let blockStart = line.range(of: "/*") {
+                line = String(line[..<blockStart.lowerBound])
+            }
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("#define") else { continue }
+            let afterDefine = trimmed.dropFirst("#define".count).trimmingCharacters(in: .whitespaces)
+            guard afterDefine.hasPrefix("DMSH_CHAIN") else { continue }
+            let remainder = afterDefine.dropFirst("DMSH_CHAIN".count)
+            guard remainder.first?.isWhitespace == true else { continue }
+            var value = remainder.trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
+                value = String(value.dropFirst().dropLast())
+            }
+            if !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    static func readToolchainInfo(at repoURL: URL, extraPath: String) -> NXNativeToolchainInfo {
+        let chain = readDMSHChain(at: repoURL)
+        let fm = FileManager.default
+        var headCommit: String?
+
+        if fm.fileExists(atPath: repoURL.appendingPathComponent(".git").path),
+           let gitPath = resolveExecutable("git", searchPath: buildEffectivePATH(extraPath: extraPath))
+        {
+            let hashResult = runGit(["rev-parse", "--short=12", "HEAD"], gitPath: gitPath, in: repoURL)
+            if hashResult.exitCode == 0 {
+                let trimmed = stripDirtySuffix(hashResult.output)
+                if !trimmed.isEmpty {
+                    headCommit = trimmed
+                }
+            }
+        }
+
+        if headCommit == nil {
+            let stampURL = repoURL.appendingPathComponent(".nxnative-commit")
+            if let stamp = try? String(contentsOf: stampURL, encoding: .utf8) {
+                let trimmed = stripDirtySuffix(stamp)
+                if !trimmed.isEmpty {
+                    headCommit = trimmed
+                }
+            }
+        }
+
+        return NXNativeToolchainInfo(chain: chain, headCommit: headCommit)
+    }
+
+    static func classifyFreshness(
+        for info: BuildArtifactInfo,
+        toolchain: NXNativeToolchainInfo,
+        repoURL: URL,
+        gitPath: String?
+    ) -> AppFreshness {
+        if let repoChain = toolchain.chain,
+           let appChain = info.chain?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !appChain.isEmpty,
+           appChain != repoChain
+        {
+            return .shadersStale(appChain: appChain, repoChain: repoChain)
+        }
+
+        let appCommit = stripDirtySuffix(info.commit)
+        guard !appCommit.isEmpty, appCommit != "latest", appCommit != "?" else {
+            return .unknown
+        }
+
+        if let headCommit = toolchain.headCommit,
+           headCommit.hasPrefix(appCommit) || appCommit.hasPrefix(headCommit)
+        {
+            return .upToDate
+        }
+
+        let fm = FileManager.default
+        guard let gitPath,
+              fm.fileExists(atPath: repoURL.appendingPathComponent(".git").path)
+        else {
+            return .unknown
+        }
+
+        let ancestorCheck = runGit(["merge-base", "--is-ancestor", appCommit, "HEAD"], gitPath: gitPath, in: repoURL)
+        if ancestorCheck.exitCode == 0 {
+            let countResult = runGit(["rev-list", "--count", "\(appCommit)..HEAD"], gitPath: gitPath, in: repoURL)
+            if countResult.exitCode == 0,
+               let count = Int(countResult.output.trimmingCharacters(in: .whitespacesAndNewlines))
+            {
+                return count == 0 ? .upToDate : .behind(commits: count)
+            }
+            return .unknown
+        } else if ancestorCheck.exitCode == 1 {
+            return .notInHistory
+        }
+        return .unknown
+    }
+
+    static func evaluateLibraryFreshness(
+        games: [GameEntry],
+        repoURL: URL,
+        extraPath: String
+    ) -> (toolchain: NXNativeToolchainInfo, freshnessByGameID: [String: AppFreshness]) {
+        let toolchain = readToolchainInfo(at: repoURL, extraPath: extraPath)
+        let gitPath = resolveExecutable("git", searchPath: buildEffectivePATH(extraPath: extraPath))
+
+        struct CacheKey: Hashable {
+            let chain: String?
+            let commit: String
+        }
+        var cache: [CacheKey: AppFreshness] = [:]
+        var byGameID: [String: AppFreshness] = [:]
+
+        func priority(_ freshness: AppFreshness) -> Int {
+            switch freshness {
+            case .shadersStale: 4
+            case .behind: 3
+            case .notInHistory: 2
+            case .upToDate: 1
+            case .unknown: 0
+            }
+        }
+
+        for game in games where !game.buildInfo.isEmpty {
+            var worst: AppFreshness = .unknown
+            for info in game.buildInfo {
+                let key = CacheKey(chain: info.chain, commit: info.commit)
+                let freshness = cache[key] ?? {
+                    let computed = classifyFreshness(
+                        for: info,
+                        toolchain: toolchain,
+                        repoURL: repoURL,
+                        gitPath: gitPath
+                    )
+                    cache[key] = computed
+                    return computed
+                }()
+                if priority(freshness) > priority(worst) {
+                    worst = freshness
+                }
+            }
+            byGameID[game.id] = worst
+        }
+
+        return (toolchain, byGameID)
     }
 
     static func pullUpdates(at repoURL: URL, extraPath: String) -> PullResult {

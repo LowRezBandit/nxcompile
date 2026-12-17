@@ -95,6 +95,27 @@ struct LogFormatterTests {
             exitCode: 1
         )
         #expect(signDiag.action == .openBuildToolsSettings)
+
+        let shaderDiag = BuildFailureDiagnoser.diagnose(
+            log: "[RED] the split shader tables differ from game profile 0100DCD01E9EE000's:\nshader_pairs.tsv: 0 row(s) only in the profile, 2 only in the split",
+            exitCode: 1
+        )
+        #expect(shaderDiag.title == "Shader Profile Mismatch")
+        #expect(shaderDiag.action == .jumpToError)
+    }
+
+    @Test("BuildFailureDiagnoser ignores Running command echo and banner lines")
+    func diagnoseIgnoresRunningCommandLine() {
+        let log = """
+        === [#1] Building Game ===
+        Running: python3 scripts/build_ipa_from_nsp.py /Volumes/Games/Game -k /Volumes/Keys/prod.keys --platform mac-app
+        ✗ [3] shader split (2s)
+        === Failed Game (exit 1) ===
+        """
+        let diag = BuildFailureDiagnoser.diagnose(log: log, exitCode: 1)
+        #expect(diag.title == "Build Failed (exit 1)")
+        #expect(diag.action == .jumpToError)
+        #expect(diag.detailLine == "✗ [3] shader split (2s)")
     }
 
     @Test("BuildFailureDiagnoser falls back to last error line for unknown failures")

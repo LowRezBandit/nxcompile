@@ -37,6 +37,80 @@ enum GameScanner {
         let log: String
     }
 
+    struct FolderSnapshot: Sendable {
+        struct Item: Sendable {
+            let url: URL
+            let name: String
+            let isRegularFile: Bool
+            let isDirectory: Bool
+            let fileSize: Int64?
+            let modDate: Date?
+        }
+
+        let folderURL: URL
+        let items: [Item]
+        private let itemsByName: [String: Item]
+
+        init?(folderURL: URL) {
+            let keys: [URLResourceKey] = [
+                .isRegularFileKey,
+                .isDirectoryKey,
+                .fileSizeKey,
+                .contentModificationDateKey,
+            ]
+            guard let urls = try? FileManager.default.contentsOfDirectory(
+                at: folderURL,
+                includingPropertiesForKeys: keys,
+                options: [.skipsHiddenFiles]
+            ) else {
+                return nil
+            }
+            var built: [Item] = []
+            built.reserveCapacity(urls.count)
+            var byName: [String: Item] = [:]
+            byName.reserveCapacity(urls.count)
+            let keySet = Set(keys)
+            for url in urls {
+                let values = try? url.resourceValues(forKeys: keySet)
+                let item = Item(
+                    url: url,
+                    name: url.lastPathComponent,
+                    isRegularFile: values?.isRegularFile ?? false,
+                    isDirectory: values?.isDirectory ?? false,
+                    fileSize: values?.fileSize.map(Int64.init),
+                    modDate: values?.contentModificationDate
+                )
+                built.append(item)
+                byName[item.name] = item
+            }
+            self.folderURL = folderURL
+            items = built
+            itemsByName = byName
+        }
+
+        func item(named name: String) -> Item? {
+            itemsByName[name]
+        }
+
+        func fileSignature(for fileURL: URL) -> (size: Int64, modTime: TimeInterval)? {
+            guard fileURL.deletingLastPathComponent().path == folderURL.path,
+                  let item = itemsByName[fileURL.lastPathComponent],
+                  let size = item.fileSize,
+                  let modDate = item.modDate
+            else {
+                return nil
+            }
+            return (size, modDate.timeIntervalSince1970)
+        }
+
+        func modDate(for fileURL: URL) -> Date? {
+            guard fileURL.deletingLastPathComponent().path == folderURL.path else {
+                return nil
+            }
+            return itemsByName[fileURL.lastPathComponent]?.modDate
+        }
+    }
+
     static func scanGames(
         sourcesURL: URL,
         gamesRootURL: URL,
@@ -48,45 +122,108 @@ enum GameScanner {
         previousByID: [String: ExistingGameState],
         savedChecked: Set<String>,
         useSavedChecked: Bool
-    ) -> [GameEntry] {
+    ) async -> [GameEntry] {
+        await scanGamesWithMetadata(
+            sourcesURL: sourcesURL,
+            gamesRootURL: gamesRootURL,
+            flatOutputLayout: flatOutputLayout,
+            buildRootURL: buildRootURL,
+            metadataCache: metadataCache,
+            appNameOverrides: appNameOverrides,
+            titleIDOverrides: titleIDOverrides,
+            previousByID: previousByID,
+            savedChecked: savedChecked,
+            useSavedChecked: useSavedChecked
+        ).games
+    }
+
+    static func scanGamesWithMetadata(
+        sourcesURL: URL,
+        gamesRootURL: URL,
+        flatOutputLayout: Bool = false,
+        buildRootURL: URL? = nil,
+        metadataCache: [String: CachedPackageMetadata],
+        appNameOverrides: [String: String] = [:],
+        titleIDOverrides: [String: String] = [:],
+        previousByID: [String: ExistingGameState],
+        savedChecked: Set<String>,
+        useSavedChecked: Bool
+    ) async -> (games: [GameEntry], discoveredNupMetadata: [String: CachedPackageMetadata]) {
         let fm = FileManager.default
         guard let contents = try? fm.contentsOfDirectory(
             at: sourcesURL,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) else {
-            return []
+            return ([], [:])
         }
 
-        var loaded: [GameEntry] = []
         let appsByTitleID = builtAppsByTitleID(in: gamesRootURL)
+        let sortedFolders = contents
+            .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false }
 
-        for url in contents.sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
-            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            guard isDir else { continue }
-
-            let sourcePackages = parseSourcePackages(in: url, metadataCache: metadataCache)
-            let customScriptURL = customBuildScriptURL(in: url)
-            guard !sourcePackages.isEmpty || customScriptURL != nil else { continue }
-
-            let entries = expandFolderEntries(
-                folderURL: url,
-                sourcePackages: sourcePackages,
-                metadataCache: metadataCache,
-                gamesRootURL: gamesRootURL,
-                flatOutputLayout: flatOutputLayout,
-                buildRootURL: buildRootURL,
-                appNameOverrides: appNameOverrides,
-                titleIDOverrides: titleIDOverrides,
-                previousByID: previousByID,
-                savedChecked: savedChecked,
-                useSavedChecked: useSavedChecked,
-                builtAppsByTitleID: appsByTitleID
-            )
-            loaded.append(contentsOf: entries)
+        guard !sortedFolders.isEmpty else {
+            return ([], [:])
         }
 
-        return loaded
+        let maxConcurrency = 6
+        var resultsByIndex: [Int: [GameEntry]] = [:]
+        var discoveredNupMetadata: [String: CachedPackageMetadata] = [:]
+
+        await withTaskGroup(of: (Int, [GameEntry], [String: CachedPackageMetadata]).self) { group in
+            var nextIndex = 0
+
+            func enqueueNext() {
+                guard nextIndex < sortedFolders.count else { return }
+                let idx = nextIndex
+                let url = sortedFolders[idx]
+                nextIndex += 1
+                group.addTask {
+                    let snapshot = FolderSnapshot(folderURL: url)
+                    let parsed = parseSourcePackagesWithMetadata(
+                        in: url,
+                        metadataCache: metadataCache,
+                        snapshot: snapshot
+                    )
+                    let customScriptURL = customBuildScriptURL(in: url, snapshot: snapshot)
+                    guard !parsed.packages.isEmpty || customScriptURL != nil else {
+                        return (idx, [], parsed.discoveredNupMetadata)
+                    }
+                    let entries = expandFolderEntries(
+                        folderURL: url,
+                        sourcePackages: parsed.packages,
+                        metadataCache: metadataCache,
+                        gamesRootURL: gamesRootURL,
+                        flatOutputLayout: flatOutputLayout,
+                        buildRootURL: buildRootURL,
+                        appNameOverrides: appNameOverrides,
+                        titleIDOverrides: titleIDOverrides,
+                        previousByID: previousByID,
+                        savedChecked: savedChecked,
+                        useSavedChecked: useSavedChecked,
+                        builtAppsByTitleID: appsByTitleID,
+                        snapshot: snapshot
+                    )
+                    return (idx, entries, parsed.discoveredNupMetadata)
+                }
+            }
+
+            for _ in 0 ..< min(maxConcurrency, sortedFolders.count) {
+                enqueueNext()
+            }
+
+            for await (idx, entries, nupMeta) in group {
+                resultsByIndex[idx] = entries
+                for (path, meta) in nupMeta {
+                    discoveredNupMetadata[path] = meta
+                }
+                enqueueNext()
+            }
+        }
+
+        let orderedGames = (0 ..< sortedFolders.count).flatMap { resultsByIndex[$0] ?? [] }
+        return (orderedGames, discoveredNupMetadata)
     }
 
     static func expandFolderEntries(
@@ -101,7 +238,8 @@ enum GameScanner {
         previousByID: [String: ExistingGameState] = [:],
         savedChecked: Set<String> = [],
         useSavedChecked: Bool = false,
-        builtAppsByTitleID: [String: [URL]] = [:]
+        builtAppsByTitleID: [String: [URL]] = [:],
+        snapshot: FolderSnapshot? = nil
     ) -> [GameEntry] {
         let folderName = folderURL.lastPathComponent
         let applicationTitleIDs = uniqueApplicationTitleIDs(
@@ -109,7 +247,7 @@ enum GameScanner {
             sourcePackages: sourcePackages,
             metadataCache: metadataCache
         )
-        let customScriptURL = customBuildScriptURL(in: folderURL)
+        let customScriptURL = customBuildScriptURL(in: folderURL, snapshot: snapshot)
 
         if applicationTitleIDs.count > 1 {
             return applicationTitleIDs.map { titleID in
@@ -129,15 +267,23 @@ enum GameScanner {
                     flatOutputLayout: flatOutputLayout,
                     builtAppsByTitleID: builtAppsByTitleID
                 )
-                let buildInfo = matchedApps.compactMap { readBuildArtifactInfo(at: $0, fallbackAppName: appName)?.info }
-                let availableUpdate = availableUpdateVersion(for: buildInfo, sourcePackages: filteredPackages, folderURL: folderURL)
-                let iconInfo = findIcon(in: folderURL, titleID: titleID)
+                let buildInfo = matchedApps.compactMap {
+                    readBuildArtifactInfo(at: $0, fallbackAppName: appName, skipBundleSize: true)?.info
+                }
+                let availableUpdate = availableUpdateVersion(
+                    for: buildInfo,
+                    sourcePackages: filteredPackages,
+                    folderURL: folderURL,
+                    snapshot: snapshot
+                )
+                let iconURL = findIconURL(in: folderURL, titleID: titleID, snapshot: snapshot)
                 let hasSwitch2 = hasSwitch2Source(packages: filteredPackages, detectedTitleID: titleID)
                 let effectiveTID = titleIDOverrides[gameID]?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let workFolders = buildWorkFolders(
                     in: folderURL,
                     buildRootURL: buildRootURL,
-                    titleID: (effectiveTID?.isEmpty == false ? effectiveTID : nil) ?? titleID
+                    titleID: (effectiveTID?.isEmpty == false ? effectiveTID : nil) ?? titleID,
+                    snapshot: snapshot
                 )
 
                 let existing = previousByID[gameID]
@@ -147,8 +293,8 @@ enum GameScanner {
                     id: gameID,
                     name: folderName,
                     folderURL: folderURL,
-                    iconImage: iconInfo?.image,
-                    iconURL: iconInfo?.url,
+                    iconImage: nil,
+                    iconURL: iconURL,
                     sourcePackages: filteredPackages,
                     detectedTitleID: titleID,
                     hasSwitch2Source: hasSwitch2,
@@ -174,19 +320,27 @@ enum GameScanner {
                 flatOutputLayout: flatOutputLayout,
                 builtAppsByTitleID: builtAppsByTitleID
             )
-            let artifacts = matchedApps.compactMap { readBuildArtifactInfo(at: $0, fallbackAppName: appName) }
+            let artifacts = matchedApps.compactMap {
+                readBuildArtifactInfo(at: $0, fallbackAppName: appName, skipBundleSize: true)
+            }
             let buildInfo = artifacts.map(\.info)
             if detectedTitleID == nil {
                 detectedTitleID = artifacts.compactMap(\.titleID).first
             }
-            let availableUpdate = availableUpdateVersion(for: buildInfo, sourcePackages: sourcePackages, folderURL: folderURL)
-            let iconInfo = findIcon(in: folderURL, titleID: detectedTitleID)
+            let availableUpdate = availableUpdateVersion(
+                for: buildInfo,
+                sourcePackages: sourcePackages,
+                folderURL: folderURL,
+                snapshot: snapshot
+            )
+            let iconURL = findIconURL(in: folderURL, titleID: detectedTitleID, snapshot: snapshot)
             let hasSwitch2 = hasSwitch2Source(packages: sourcePackages, detectedTitleID: detectedTitleID)
             let effectiveTID = titleIDOverrides[folderName]?.trimmingCharacters(in: .whitespacesAndNewlines)
             let workFolders = buildWorkFolders(
                 in: folderURL,
                 buildRootURL: buildRootURL,
-                titleID: (effectiveTID?.isEmpty == false ? effectiveTID : nil) ?? detectedTitleID
+                titleID: (effectiveTID?.isEmpty == false ? effectiveTID : nil) ?? detectedTitleID,
+                snapshot: snapshot
             )
 
             let existing = previousByID[folderName]
@@ -196,8 +350,8 @@ enum GameScanner {
                 id: folderName,
                 name: folderName,
                 folderURL: folderURL,
-                iconImage: iconInfo?.image,
-                iconURL: iconInfo?.url,
+                iconImage: nil,
+                iconURL: iconURL,
                 sourcePackages: sourcePackages,
                 detectedTitleID: detectedTitleID,
                 hasSwitch2Source: hasSwitch2,
@@ -214,7 +368,13 @@ enum GameScanner {
         }
     }
 
-    static func customBuildScriptURL(in folderURL: URL) -> URL? {
+    static func customBuildScriptURL(in folderURL: URL, snapshot: FolderSnapshot? = nil) -> URL? {
+        if let snapshot {
+            guard let item = snapshot.item(named: "build.sh"), !item.isDirectory else {
+                return nil
+            }
+            return item.url
+        }
         let scriptURL = folderURL.appendingPathComponent("build.sh")
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: scriptURL.path, isDirectory: &isDirectory),
@@ -270,7 +430,10 @@ enum GameScanner {
         }
     }
 
-    static func fileSignature(for url: URL) -> (size: Int64, modTime: TimeInterval)? {
+    static func fileSignature(for url: URL, snapshot: FolderSnapshot? = nil) -> (size: Int64, modTime: TimeInterval)? {
+        if let prefetched = snapshot?.fileSignature(for: url) {
+            return prefetched
+        }
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = (attrs[.size] as? NSNumber)?.int64Value,
               let modDate = attrs[.modificationDate] as? Date
@@ -280,8 +443,12 @@ enum GameScanner {
         return (size, modDate.timeIntervalSince1970)
     }
 
-    static func cachedContents(for url: URL, metadataCache: [String: CachedPackageMetadata]) -> [PackageContentRecord]? {
-        guard let sig = fileSignature(for: url),
+    static func cachedContents(
+        for url: URL,
+        metadataCache: [String: CachedPackageMetadata],
+        snapshot: FolderSnapshot? = nil
+    ) -> [PackageContentRecord]? {
+        guard let sig = fileSignature(for: url, snapshot: snapshot),
               let cached = metadataCache[url.path],
               cached.fileSize == sig.size,
               abs(cached.modTime - sig.modTime) < 1.0
@@ -366,16 +533,28 @@ enum GameScanner {
 
     static func parseSourcePackages(
         in folderURL: URL,
-        metadataCache: [String: CachedPackageMetadata]
+        metadataCache: [String: CachedPackageMetadata],
+        snapshot: FolderSnapshot? = nil
     ) -> [SourcePackageInfo] {
+        parseSourcePackagesWithMetadata(in: folderURL, metadataCache: metadataCache, snapshot: snapshot).packages
+    }
+
+    static func parseSourcePackagesWithMetadata(
+        in folderURL: URL,
+        metadataCache: [String: CachedPackageMetadata],
+        snapshot: FolderSnapshot? = nil
+    ) -> (packages: [SourcePackageInfo], discoveredNupMetadata: [String: CachedPackageMetadata]) {
         var found: [(filename: String, explicitKind: SourcePackageKind?)] = []
         var seen = Set<String>()
+        var discoveredNupMetadata: [String: CachedPackageMetadata] = [:]
 
-        if let items = try? FileManager.default.contentsOfDirectory(
+        let itemURLs: [URL]? = snapshot?.items.map(\.url) ?? (try? FileManager.default.contentsOfDirectory(
             at: folderURL,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) {
+        ))
+
+        if let items = itemURLs {
             let exts: Set = ["nsp", "xci", "nsz", "nup"]
             for item in items where exts.contains(item.pathExtension.lowercased()) {
                 let filename = item.lastPathComponent
@@ -393,9 +572,23 @@ enum GameScanner {
             var pfs0TitleID: String?
 
             if ext == "nup" {
-                headerRecords = PackageHeaderReader.readNupContents(at: fileURL)
+                headerRecords = cachedContents(for: fileURL, metadataCache: metadataCache, snapshot: snapshot)
+                if headerRecords == nil,
+                   let readRecords = PackageHeaderReader.readNupContents(at: fileURL)
+                {
+                    headerRecords = readRecords
+                    if !readRecords.isEmpty,
+                       let sig = fileSignature(for: fileURL, snapshot: snapshot)
+                    {
+                        discoveredNupMetadata[fileURL.path] = CachedPackageMetadata(
+                            fileSize: sig.size,
+                            modTime: sig.modTime,
+                            contents: readRecords
+                        )
+                    }
+                }
             } else {
-                headerRecords = cachedContents(for: fileURL, metadataCache: metadataCache)
+                headerRecords = cachedContents(for: fileURL, metadataCache: metadataCache, snapshot: snapshot)
                 if headerRecords == nil, ext == "nsp" || ext == "nsz" {
                     pfs0TitleID = PackageHeaderReader.readPFS0TitleID(at: fileURL)
                 }
@@ -453,14 +646,14 @@ enum GameScanner {
             )
         }
 
-        return packages.sorted {
+        return (packages.sorted {
             let lhsKind = $0.kinds.first ?? .other
             let rhsKind = $1.kinds.first ?? .other
             if lhsKind != rhsKind {
                 return lhsKind < rhsKind
             }
             return $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
-        }
+        }, discoveredNupMetadata)
     }
 
     static func classifyPackageKinds(filename: String, explicitKind: SourcePackageKind?, totalCount: Int) -> [SourcePackageKind] {
@@ -664,7 +857,11 @@ enum GameScanner {
         }
     }
 
-    static func readBuildArtifactInfo(at appURL: URL, fallbackAppName: String? = nil) -> (info: BuildArtifactInfo, titleID: String?)? {
+    static func readBuildArtifactInfo(
+        at appURL: URL,
+        fallbackAppName: String? = nil,
+        skipBundleSize: Bool = false
+    ) -> (info: BuildArtifactInfo, titleID: String?)? {
         let fm = FileManager.default
         let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard fm.fileExists(atPath: plistURL.path),
@@ -693,7 +890,7 @@ enum GameScanner {
         let dateURL = fm.fileExists(atPath: execURL.path) ? execURL : plistURL
         let attrs = try? fm.attributesOfItem(atPath: dateURL.path)
         let modDate = (attrs?[.modificationDate] as? Date) ?? Date.distantPast
-        let sizeBytes = directorySize(at: appURL)
+        let sizeBytes = skipBundleSize ? nil : directorySize(at: appURL)
 
         let info = BuildArtifactInfo(
             appName: appName,
@@ -771,12 +968,13 @@ enum GameScanner {
     static let supportedIconExtensions: [String] = ["png", "jpg", "jpeg", "webp", "heic", "avif", "icns"]
     static let preferredIconBaseNames: [String] = ["icon", "cover", "game", "game-icon", "game-cover", "1024-mac"]
 
-    static func findIcon(in folder: URL, titleID: String? = nil) -> (image: NSImage, url: URL)? {
-        guard let items = try? FileManager.default.contentsOfDirectory(
+    static func findIconURL(in folder: URL, titleID: String? = nil, snapshot: FolderSnapshot? = nil) -> URL? {
+        let itemURLs: [URL]? = snapshot?.items.map(\.url) ?? (try? FileManager.default.contentsOfDirectory(
             at: folder,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) else {
+        ))
+        guard let items = itemURLs else {
             return nil
         }
 
@@ -787,6 +985,7 @@ enum GameScanner {
 
         guard !imageFiles.isEmpty else { return nil }
 
+        let fm = FileManager.default
         let byStemAndExt: [String: URL] = Dictionary(
             imageFiles.map { url in
                 let stem = url.deletingPathExtension().lastPathComponent.lowercased()
@@ -796,11 +995,11 @@ enum GameScanner {
             uniquingKeysWith: { first, _ in first }
         )
 
-        func firstMatchingImage(baseNames: [String]) -> (image: NSImage, url: URL)? {
+        func firstMatchingURL(baseNames: [String]) -> URL? {
             for base in baseNames {
                 for ext in supportedIconExtensions {
-                    if let url = byStemAndExt["\(base).\(ext)"], let img = NSImage(contentsOf: url) {
-                        return (img, url)
+                    if let url = byStemAndExt["\(base).\(ext)"], fm.isReadableFile(atPath: url.path) {
+                        return url
                     }
                 }
             }
@@ -811,22 +1010,26 @@ enum GameScanner {
             let tidLower = titleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if !tidLower.isEmpty {
                 let perTitleBases = preferredIconBaseNames.map { "\($0)-\(tidLower)" } + [tidLower]
-                if let match = firstMatchingImage(baseNames: perTitleBases) {
+                if let match = firstMatchingURL(baseNames: perTitleBases) {
                     return match
                 }
             }
         }
 
-        if let match = firstMatchingImage(baseNames: preferredIconBaseNames) {
+        if let match = firstMatchingURL(baseNames: preferredIconBaseNames) {
             return match
         }
 
-        for url in imageFiles {
-            if let img = NSImage(contentsOf: url) {
-                return (img, url)
-            }
+        return imageFiles.first { fm.isReadableFile(atPath: $0.path) }
+    }
+
+    static func findIcon(in folder: URL, titleID: String? = nil, snapshot: FolderSnapshot? = nil) -> (image: NSImage, url: URL)? {
+        guard let url = findIconURL(in: folder, titleID: titleID, snapshot: snapshot),
+              let img = NSImage(contentsOf: url)
+        else {
+            return nil
         }
-        return nil
+        return (img, url)
     }
 
     private static let normalizedIconDescription = "nxnative-1024-squircle"
@@ -987,12 +1190,20 @@ enum GameScanner {
     static func buildWorkFolders(
         in folderURL: URL,
         buildRootURL: URL? = nil,
-        titleID: String? = nil
+        titleID: String? = nil,
+        snapshot: FolderSnapshot? = nil
     ) -> [URL] {
         let fm = FileManager.default
         var results: [URL] = []
 
-        if let contents = try? fm.contentsOfDirectory(
+        if let snapshot {
+            results.append(contentsOf: snapshot.items.compactMap { item in
+                if item.isDirectory {
+                    return (item.name.hasSuffix("_build") || item.name.hasSuffix("_survey")) ? item.url : nil
+                }
+                return item.name.hasSuffix(".app.key") ? item.url : nil
+            })
+        } else if let contents = try? fm.contentsOfDirectory(
             at: folderURL,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
@@ -1034,36 +1245,78 @@ enum GameScanner {
     static func availableUpdateVersion(
         for buildInfo: [BuildArtifactInfo],
         sourcePackages: [SourcePackageInfo],
-        folderURL: URL
+        folderURL: URL,
+        snapshot: FolderSnapshot? = nil
     ) -> String? {
         guard !buildInfo.isEmpty else { return nil }
         let builtVersions = buildInfo.compactMap { extractDottedVersion(from: $0.version) }
-        guard let builtVer = builtVersions.min(by: { compareDottedVersions($0, $1) == .orderedAscending }) else {
-            return nil
-        }
+        let builtVer = builtVersions.min(by: { compareDottedVersions($0, $1) == .orderedAscending })
         let latestBuiltDate = buildInfo.map(\.buildDate).max() ?? Date.distantPast
-
         let fm = FileManager.default
-        let sourceUpdateVersions: [String] = sourcePackages
-            .filter { $0.kinds.contains(.update) }
-            .compactMap { pkg in
-                guard let ver = pkg.version.flatMap({ extractDottedVersion(from: $0) }) else { return nil }
-                if pkg.rawFilename.lowercased().hasSuffix(".nup"), builtVer == "1.0" || builtVer == "1.0.0" {
-                    let pkgURL = folderURL.appendingPathComponent(pkg.rawFilename)
-                    let modDate = (try? fm.attributesOfItem(atPath: pkgURL.path)[.modificationDate] as? Date) ?? Date.distantPast
-                    if modDate <= latestBuiltDate {
-                        return nil
-                    }
-                }
-                return ver
-            }
 
-        guard let latestSource = sourceUpdateVersions.max(by: { compareDottedVersions($0, $1) == .orderedAscending }),
-              compareDottedVersions(builtVer, latestSource) == .orderedAscending
-        else {
+        func fileModDate(for pkg: SourcePackageInfo) -> Date {
+            let pkgURL = folderURL.appendingPathComponent(pkg.rawFilename)
+            if let prefetched = snapshot?.modDate(for: pkgURL) {
+                return prefetched
+            }
+            return (try? fm.attributesOfItem(atPath: pkgURL.path)[.modificationDate] as? Date) ?? Date.distantPast
+        }
+
+        let updatePackages = sourcePackages.filter { $0.kinds.contains(.update) }
+        var versionedUpdates: [String] = []
+        var newerUpdateVersions: [String] = []
+        var hasNewerUpdateFile = false
+
+        for pkg in updatePackages {
+            let modDate = fileModDate(for: pkg)
+            let isNewerFile = modDate > latestBuiltDate
+            if isNewerFile {
+                hasNewerUpdateFile = true
+            }
+            if let ver = pkg.version.flatMap({ extractDottedVersion(from: $0) }) {
+                if isNewerFile {
+                    newerUpdateVersions.append(ver)
+                }
+                if pkg.rawFilename.lowercased().hasSuffix(".nup"),
+                   builtVer == "1.0" || builtVer == "1.0.0",
+                   !isNewerFile
+                {
+                    continue
+                }
+                versionedUpdates.append(ver)
+            }
+        }
+
+        let updateLabel: String? = {
+            if let builtVer,
+               let latestSource = versionedUpdates.max(by: { compareDottedVersions($0, $1) == .orderedAscending }),
+               compareDottedVersions(builtVer, latestSource) == .orderedAscending
+            {
+                return "v\(latestSource)"
+            }
+            if hasNewerUpdateFile {
+                if let latestNewer = newerUpdateVersions.max(by: { compareDottedVersions($0, $1) == .orderedAscending }) {
+                    return "v\(latestNewer)"
+                }
+                return "Update"
+            }
+            return nil
+        }()
+
+        let hasNewerDLC = sourcePackages.contains { pkg in
+            pkg.kinds.contains(.dlc) && fileModDate(for: pkg) > latestBuiltDate
+        }
+
+        switch (updateLabel, hasNewerDLC) {
+        case let (update?, true):
+            return "\(update) + DLC"
+        case let (update?, false):
+            return update
+        case (nil, true):
+            return "DLC"
+        case (nil, false):
             return nil
         }
-        return "v\(latestSource)"
     }
 
     static func extractDottedVersion(from text: String) -> String? {

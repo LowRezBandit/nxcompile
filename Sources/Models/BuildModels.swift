@@ -213,7 +213,7 @@ enum BuildProgressEvent: Equatable, Sendable {
     }
 }
 
-struct BuildArtifactInfo: Equatable {
+struct BuildArtifactInfo: Equatable, Codable {
     let appName: String
     let version: String
     let buildDate: Date
@@ -224,7 +224,7 @@ struct BuildArtifactInfo: Equatable {
     var minimumSystemVersion: String?
 }
 
-enum SourcePackageKind: Int, Comparable, Hashable {
+enum SourcePackageKind: Int, Comparable, Hashable, Codable {
     case base = 0
     case update = 1
     case dlc = 2
@@ -265,7 +265,7 @@ struct CachedPackageMetadata: Codable, Equatable {
     let contents: [PackageContentRecord]
 }
 
-struct SourcePackageInfo: Identifiable, Equatable {
+struct SourcePackageInfo: Identifiable, Equatable, Codable {
     let id: String
     let kinds: [SourcePackageKind]
     let displayName: String
@@ -297,6 +297,91 @@ struct GameEntry: Identifiable {
     var lastBuildDuration: TimeInterval?
     var customBuildScriptURL: URL?
     var log: String = ""
+}
+
+struct LibrarySnapshotKey: Codable, Equatable {
+    let sourcesPath: String
+    let gamesRootPath: String
+    let flatOutputLayout: Bool
+    let buildRootPath: String
+}
+
+struct CachedGameEntry: Codable, Equatable {
+    let id: String
+    let name: String
+    let folderURL: URL
+    let iconURL: URL?
+    let sourcePackages: [SourcePackageInfo]
+    let detectedTitleID: String?
+    let hasSwitch2Source: Bool
+    let buildInfo: [BuildArtifactInfo]
+    let builtAppURLs: [URL]
+    let workFolders: [URL]
+    let availableUpdateVersion: String?
+    let lastBuildDuration: TimeInterval?
+    let customBuildScriptURL: URL?
+
+    init(from entry: GameEntry) {
+        id = entry.id
+        name = entry.name
+        folderURL = entry.folderURL
+        iconURL = entry.iconURL
+        sourcePackages = entry.sourcePackages
+        detectedTitleID = entry.detectedTitleID
+        hasSwitch2Source = entry.hasSwitch2Source
+        buildInfo = entry.buildInfo
+        builtAppURLs = entry.builtAppURLs
+        workFolders = entry.workFolders
+        availableUpdateVersion = entry.availableUpdateVersion
+        lastBuildDuration = entry.lastBuildDuration
+        customBuildScriptURL = entry.customBuildScriptURL
+    }
+
+    func toGameEntry(isSelected: Bool) -> GameEntry {
+        GameEntry(
+            id: id,
+            name: name,
+            folderURL: folderURL,
+            iconImage: nil,
+            iconURL: iconURL,
+            sourcePackages: sourcePackages,
+            detectedTitleID: detectedTitleID,
+            hasSwitch2Source: hasSwitch2Source,
+            isSelected: isSelected,
+            status: .idle,
+            buildInfo: buildInfo,
+            builtAppURLs: builtAppURLs,
+            workFolders: workFolders,
+            availableUpdateVersion: availableUpdateVersion,
+            lastBuildDuration: lastBuildDuration,
+            customBuildScriptURL: customBuildScriptURL,
+            log: ""
+        )
+    }
+}
+
+struct LibrarySnapshot: Codable, Equatable {
+    static let currentVersion = 1
+
+    let version: Int
+    let key: LibrarySnapshotKey
+    let savedAt: Date
+    let selectedGameID: String?
+    let entries: [CachedGameEntry]
+
+    init(
+        version: Int = Self.currentVersion,
+        key: LibrarySnapshotKey,
+        savedAt: Date = Date(),
+        selectedGameID: String?,
+        entries: [CachedGameEntry]
+    ) {
+        self.version = version
+        self.key = key
+        self.savedAt = savedAt
+        self.selectedGameID = selectedGameID
+        self.entries = entries
+    }
 }
 
 enum SidebarFilter: String, CaseIterable {
@@ -514,4 +599,24 @@ struct PreflightCheckItem: Identifiable, Equatable, Sendable {
 struct NXNativeRepoStatus: Equatable, Sendable {
     let branch: String
     let commitHash: String
+}
+
+enum AppFreshness: Equatable, Sendable {
+    case upToDate
+    case shadersStale(appChain: String, repoChain: String)
+    case behind(commits: Int)
+    case notInHistory
+    case unknown
+
+    var isShadersStale: Bool {
+        if case .shadersStale = self {
+            return true
+        }
+        return false
+    }
+}
+
+struct NXNativeToolchainInfo: Equatable, Sendable {
+    let chain: String?
+    let headCommit: String?
 }
