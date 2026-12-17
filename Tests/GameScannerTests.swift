@@ -780,6 +780,7 @@ struct IconDiscoveryTests {
     }
 
     @Test("IconThumbnailCache caches downscaled thumbnails and invalidates when mtime changes")
+    @MainActor
     func iconThumbnailCacheInvalidation() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("nxnative-thumb-cache-\(UUID().uuidString)", isDirectory: true)

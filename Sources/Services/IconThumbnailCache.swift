@@ -6,9 +6,10 @@ import OSLog
 
 /// Asynchronously downscales and caches game icon thumbnails in `~/Library/Caches/nxCompile/icons/`
 /// keyed by source `iconURL` path, modification timestamp, and target pixel size.
-actor IconThumbnailCache {
+@MainActor
+final class IconThumbnailCache {
     static let shared = IconThumbnailCache()
-    private static let logger = Logger(subsystem: "com.nxcompile.app", category: "IconThumbnailCache")
+    private nonisolated static let logger = Logger(subsystem: "com.nxcompile.app", category: "IconThumbnailCache")
 
     private let memoryCache = NSCache<NSString, NSImage>()
     private let cacheDirectory: URL?
@@ -24,7 +25,7 @@ actor IconThumbnailCache {
         memoryCache.countLimit = 400
     }
 
-    static func cacheKey(for url: URL, modTime: TimeInterval, maxPixelSize: Int) -> String {
+    nonisolated static func cacheKey(for url: URL, modTime: TimeInterval, maxPixelSize: Int) -> String {
         let digest = SHA256.hash(data: Data(url.standardizedFileURL.path.utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         let mtimeMillis = Int64((modTime * 1000.0).rounded())
@@ -32,52 +33,64 @@ actor IconThumbnailCache {
     }
 
     func thumbnail(for url: URL, maxPixelSize: Int) async -> NSImage? {
-        let modTime = sourceModTime(for: url)
+        let cacheDirectory = cacheDirectory
+        let modTime = Self.sourceModTime(for: url)
         let key = Self.cacheKey(for: url, modTime: modTime, maxPixelSize: maxPixelSize)
         if let inMemory = memoryCache.object(forKey: key as NSString) {
             return inMemory
         }
 
-        if let diskURL = cacheFileURL(forKey: key),
-           let diskImage = NSImage(contentsOf: diskURL)
-        {
-            memoryCache.setObject(diskImage, forKey: key as NSString)
-            return diskImage
-        }
+        let loadedCGImage: CGImage? = await Task.detached(priority: .utility) {
+            if let diskURL = Self.cacheFileURL(forKey: key, in: cacheDirectory),
+               let source = CGImageSourceCreateWithURL(diskURL as CFURL, nil),
+               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            {
+                return cgImage
+            }
 
-        guard let rendered = Self.renderThumbnail(from: url, maxPixelSize: maxPixelSize) else {
-            return nil
-        }
+            guard let rendered = Self.renderThumbnail(from: url, maxPixelSize: maxPixelSize) else {
+                return nil
+            }
 
-        memoryCache.setObject(rendered.image, forKey: key as NSString)
-        if let diskURL = cacheFileURL(forKey: key), let pngData = rendered.pngData {
-            writeCacheFile(pngData, to: diskURL)
-        }
-        return rendered.image
+            if let diskURL = Self.cacheFileURL(forKey: key, in: cacheDirectory),
+               let pngData = rendered.pngData
+            {
+                Self.writeCacheFile(pngData, to: diskURL)
+            }
+            return rendered.cgImage
+        }.value
+
+        guard let loadedCGImage else { return nil }
+        let image = NSImage(
+            cgImage: loadedCGImage,
+            size: NSSize(width: loadedCGImage.width, height: loadedCGImage.height)
+        )
+        memoryCache.setObject(image, forKey: key as NSString)
+        return image
     }
 
-    private func sourceModTime(for url: URL) -> TimeInterval {
+    private nonisolated static func sourceModTime(for url: URL) -> TimeInterval {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         return (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
     }
 
-    private func cacheFileURL(forKey key: String) -> URL? {
+    private nonisolated static func cacheFileURL(forKey key: String, in cacheDirectory: URL?) -> URL? {
         guard let dir = cacheDirectory else { return nil }
         return dir.appendingPathComponent("\(key).png")
     }
 
-    private func writeCacheFile(_ data: Data, to fileURL: URL) {
+    private nonisolated static func writeCacheFile(_ data: Data, to fileURL: URL) {
         let fm = FileManager.default
         let dir = fileURL.deletingLastPathComponent()
         do {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: fileURL, options: [.atomic])
         } catch {
-            Self.logger.error("Failed to write icon thumbnail cache: \(error.localizedDescription)")
+            logger.error("Failed to write icon thumbnail cache: \(error.localizedDescription)")
         }
     }
 
-    private static func renderThumbnail(from url: URL, maxPixelSize: Int) -> (image: NSImage, pngData: Data?)? {
+    private nonisolated static func renderThumbnail(from url: URL, maxPixelSize: Int) -> (cgImage: CGImage, pngData: Data?)? {
         let cgImage: CGImage? = {
             if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
                 let options: [CFString: Any] = [
@@ -98,7 +111,6 @@ actor IconThumbnailCache {
         guard let cgImage else { return nil }
         let rep = NSBitmapImageRep(cgImage: cgImage)
         let pngData = rep.representation(using: .png, properties: [:])
-        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-        return (image, pngData)
+        return (cgImage, pngData)
     }
 }

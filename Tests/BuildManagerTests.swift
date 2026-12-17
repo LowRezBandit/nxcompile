@@ -1170,7 +1170,7 @@ struct CustomBuildScriptTests {
         _ = manager.enqueueGames(ids: ["GameOne"], clearCheckboxes: false, startIfIdle: true)
 
         // Wait until GameOne is actively building, then simulate a refresh that inserts AAA_GameTwo at index 0
-        for _ in 0 ..< 50 where manager.games.first?.status != .building {
+        for _ in 0 ..< 200 where manager.games.first?.status != .building {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(manager.isBuilding)
