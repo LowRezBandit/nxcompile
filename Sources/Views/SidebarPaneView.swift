@@ -9,6 +9,10 @@ struct SidebarPaneView: View {
     @State private var searchText = ""
     @State private var sidebarFilter: SidebarFilter = .all
     @State private var showStoragePopover = false
+    @State private var didManualRefresh = false
+    @State private var showRefreshedBadge = false
+    @State private var refreshSpinCount = 0
+    @State private var refreshBadgeTask: Task<Void, Never>?
     @FocusState private var isGameListFocused: Bool
 
     private var visibleGames: [GameEntry] {
@@ -277,19 +281,53 @@ struct SidebarPaneView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Syncing library")
+            } else if showRefreshedBadge {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    Text("Refreshed")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Game list refreshed")
             }
 
             Button {
+                didManualRefresh = true
+                showRefreshedBadge = false
+                refreshBadgeTask?.cancel()
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    refreshSpinCount += 1
+                }
                 manager.loadGames()
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.caption)
+                    .rotationEffect(.degrees(Double(refreshSpinCount) * 360))
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .keyboardShortcut("r", modifiers: .command)
             .help("Refresh game list & build info (⌘R)")
             .accessibilityLabel("Refresh games")
+            .onChange(of: manager.isLoadingGames) { wasLoading, isLoading in
+                guard wasLoading, !isLoading, didManualRefresh else { return }
+                didManualRefresh = false
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    showRefreshedBadge = true
+                }
+                refreshBadgeTask?.cancel()
+                refreshBadgeTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        showRefreshedBadge = false
+                    }
+                }
+            }
 
             Menu {
                 Button("Select Outdated (\(outdatedCount))") {
@@ -409,43 +447,136 @@ struct SidebarPaneView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(selection: listSelectionBinding) {
-                ForEach($manager.games) { $game in
-                    if matchesSidebarFilter(game) {
-                        SidebarGameRow(game: $game, manager: manager, isListFocused: isGameListFocused)
-                            .tag(game.id)
-                            .contextMenu {
-                                GameContextMenu(game: game, manager: manager)
+            let visibleIDs = visibleGames.map(\.id)
+            let visibleSet = Set(visibleIDs)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach($manager.games) { $game in
+                            if visibleSet.contains(game.id) {
+                                SidebarGameRow(
+                                    game: $game,
+                                    manager: manager,
+                                    isListFocused: isGameListFocused,
+                                    onTap: {
+                                        handleRowTap(for: game.id, visibleIDs: visibleIDs)
+                                    }
+                                )
+                                .id(game.id)
+                                .contextMenu {
+                                    GameContextMenu(game: game, manager: manager)
+                                }
                             }
+                        }
                     }
+                    .padding(.horizontal, DesignSpacing.sm)
+                    .padding(.vertical, DesignSpacing.xs)
+                }
+                .focusable()
+                .focusEffectDisabled()
+                .focused($isGameListFocused)
+                .onKeyPress(.upArrow) {
+                    moveSelection(direction: -1, visibleIDs: visibleIDs, scrollProxy: scrollProxy)
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    moveSelection(direction: 1, visibleIDs: visibleIDs, scrollProxy: scrollProxy)
+                    return .handled
+                }
+                .onKeyPress(characters: CharacterSet(charactersIn: "aA")) { press in
+                    guard press.modifiers.contains(.command) || press.modifiers.contains(.control) else {
+                        return .ignored
+                    }
+                    manager.highlightedGameIDs = Set(visibleIDs)
+                    if manager.selectedGameID == nil || !visibleSet.contains(manager.selectedGameID ?? ""),
+                       let first = visibleIDs.first
+                    {
+                        manager.selectedGameID = first
+                    }
+                    return .handled
+                }
+                .onKeyPress(keys: [.space]) { press in
+                    guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else {
+                        return .ignored
+                    }
+                    return toggleCheckboxesForSelection(visibleIDs: visibleIDs)
                 }
             }
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
-            .focused($isGameListFocused)
         }
     }
 
-    private var listSelectionBinding: Binding<Set<String>> {
-        Binding(
-            get: { manager.highlightedGameIDs },
-            set: { newSelection in
-                let previous = manager.highlightedGameIDs
-                manager.highlightedGameIDs = newSelection
-                if newSelection.count == 1 {
-                    manager.selectedGameID = newSelection.first
-                } else if newSelection.isEmpty {
-                    manager.selectedGameID = nil
-                } else {
-                    let newlyAdded = newSelection.subtracting(previous)
-                    if let addedID = newlyAdded.first {
-                        manager.selectedGameID = addedID
-                    } else if let current = manager.selectedGameID, !newSelection.contains(current) {
-                        manager.selectedGameID = newSelection.first
-                    }
+    private func handleRowTap(for gameID: String, visibleIDs: [String]) {
+        isGameListFocused = true
+        let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+        if modifiers.contains(.shift),
+           let anchorID = manager.selectedGameID ?? manager.highlightedGameIDs.first,
+           let anchorIdx = visibleIDs.firstIndex(of: anchorID),
+           let targetIdx = visibleIDs.firstIndex(of: gameID)
+        {
+            let range = min(anchorIdx, targetIdx) ... max(anchorIdx, targetIdx)
+            manager.highlightedGameIDs = Set(visibleIDs[range])
+            manager.selectedGameID = gameID
+            return
+        }
+        if modifiers.contains(.command) {
+            var next = manager.highlightedGameIDs
+            if next.contains(gameID) {
+                next.remove(gameID)
+                manager.highlightedGameIDs = next
+                if manager.selectedGameID == gameID {
+                    manager.selectedGameID = next.first
                 }
+            } else {
+                next.insert(gameID)
+                manager.highlightedGameIDs = next
+                manager.selectedGameID = gameID
             }
-        )
+            return
+        }
+
+        manager.highlightedGameIDs = [gameID]
+        manager.selectedGameID = gameID
+        if NSApp.currentEvent?.clickCount == 2 {
+            let activeStatus = manager.queueItem(for: gameID)?.status
+            if activeStatus != .queued, activeStatus != .building {
+                manager.enqueueGames(ids: [gameID], clearCheckboxes: false)
+            }
+        }
+    }
+
+    private func moveSelection(direction: Int, visibleIDs: [String], scrollProxy: ScrollViewProxy) {
+        guard !visibleIDs.isEmpty else { return }
+        let targetID: String
+        if let current = manager.selectedGameID, let idx = visibleIDs.firstIndex(of: current) {
+            let nextIdx = min(max(idx + direction, 0), visibleIDs.count - 1)
+            targetID = visibleIDs[nextIdx]
+        } else {
+            targetID = direction > 0 ? visibleIDs[0] : visibleIDs[visibleIDs.count - 1]
+        }
+        manager.highlightedGameIDs = [targetID]
+        manager.selectedGameID = targetID
+        withAnimation(.easeInOut(duration: 0.12)) {
+            scrollProxy.scrollTo(targetID, anchor: .center)
+        }
+    }
+
+    private func toggleCheckboxesForSelection(visibleIDs: [String]) -> KeyPress.Result {
+        let visibleSet = Set(visibleIDs)
+        var targetIDs = manager.highlightedGameIDs.intersection(visibleSet)
+        if targetIDs.isEmpty, let selected = manager.selectedGameID, visibleSet.contains(selected) {
+            targetIDs = [selected]
+        }
+        guard !targetIDs.isEmpty else { return .ignored }
+
+        let targetIndices = manager.games.indices.filter { targetIDs.contains(manager.games[$0].id) }
+        guard !targetIndices.isEmpty else { return .ignored }
+
+        let shouldSelect = targetIndices.contains { !manager.games[$0].isSelected }
+        for index in targetIndices {
+            manager.games[index].isSelected = shouldSelect
+        }
+        manager.saveCheckedGames()
+        return .handled
     }
 
     private var bottomActionBar: some View {
@@ -524,10 +655,15 @@ private struct SidebarGameRow: View {
     @Binding var game: GameEntry
     let manager: BuildManager
     let isListFocused: Bool
+    let onTap: () -> Void
     @Environment(\.controlActiveState) private var controlActiveState
 
+    private var isInSelection: Bool {
+        manager.highlightedGameIDs.contains(game.id)
+    }
+
     private var isHighlightedSelection: Bool {
-        manager.highlightedGameIDs.contains(game.id) && controlActiveState != .inactive && isListFocused
+        isInSelection && controlActiveState != .inactive && isListFocused
     }
 
     var body: some View {
@@ -592,6 +728,7 @@ private struct SidebarGameRow: View {
                                 .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
+                                .padding(.vertical, 1.5)
                         }
 
                         if sourceKinds.isEmpty {
@@ -618,25 +755,44 @@ private struct SidebarGameRow: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            .contentShape(Rectangle())
-            .simultaneousGesture(
-                TapGesture(count: 1).onEnded {
-                    let modifiers = NSApp.currentEvent?.modifierFlags ?? []
-                    guard !modifiers.contains(.command), !modifiers.contains(.shift) else {
-                        return
-                    }
-                    manager.highlightedGameIDs = [game.id]
-                    manager.selectedGameID = game.id
-                    if NSApp.currentEvent?.clickCount == 2 {
-                        enqueueOnDoubleClick()
-                    }
-                }
-            )
+            .padding(.vertical, DesignSpacing.xs)
+            .padding(.trailing, DesignSpacing.sm)
+            .overlay {
+                SidebarRowDragOverlay(
+                    onTap: onTap,
+                    makePayload: { SidebarDragPayload.encode(gameIDs: draggedGameIDs) },
+                    makePreview: { SidebarDragPreview(games: draggedGames, manager: manager) }
+                )
+            }
             .accessibilityAction(named: "Add to Build Queue") {
                 enqueueOnDoubleClick()
             }
         }
-        .padding(.vertical, DesignSpacing.xs)
+        .padding(.leading, DesignSpacing.sm)
+        .foregroundStyle(isHighlightedSelection ? Color.white : Color.primary)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(
+                    isHighlightedSelection
+                        ? Color.accentColor
+                        : (isInSelection ? Color.secondary.opacity(0.18) : Color.clear)
+                )
+        )
+    }
+
+    private var draggedGameIDs: [String] {
+        if manager.highlightedGameIDs.contains(game.id), manager.highlightedGameIDs.count > 1 {
+            let highlighted = manager.highlightedGameIDs
+            let ordered = manager.games.filter { highlighted.contains($0.id) }.map(\.id)
+            return ordered.isEmpty ? [game.id] : ordered
+        }
+        return [game.id]
+    }
+
+    private var draggedGames: [GameEntry] {
+        let idSet = Set(draggedGameIDs)
+        let matched = manager.games.filter { idSet.contains($0.id) }
+        return matched.isEmpty ? [game] : matched
     }
 
     private func enqueueOnDoubleClick() {
@@ -728,16 +884,189 @@ private struct SidebarGameRow: View {
     }
 }
 
+private struct SidebarRowDragOverlay<Preview: View>: NSViewRepresentable {
+    let onTap: () -> Void
+    let makePayload: () -> String
+    let makePreview: () -> Preview
+
+    func makeNSView(context _: Context) -> DragSourceNSView<Preview> {
+        DragSourceNSView(onTap: onTap, makePayload: makePayload, makePreview: makePreview)
+    }
+
+    func updateNSView(_ nsView: DragSourceNSView<Preview>, context _: Context) {
+        nsView.onTap = onTap
+        nsView.makePayload = makePayload
+        nsView.makePreview = makePreview
+    }
+}
+
+private final class DragSourceNSView<Preview: View>: NSView, NSDraggingSource {
+    var onTap: () -> Void
+    var makePayload: () -> String
+    var makePreview: () -> Preview
+
+    private var mouseDownEvent: NSEvent?
+    private var mouseDownPoint: NSPoint = .zero
+    private var didStartDrag = false
+
+    init(
+        onTap: @escaping () -> Void,
+        makePayload: @escaping () -> String,
+        makePreview: @escaping () -> Preview
+    ) {
+        self.onTap = onTap
+        self.makePayload = makePayload
+        self.makePreview = makePreview
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownEvent = event
+        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        didStartDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !didStartDrag, let downEvent = mouseDownEvent else { return }
+        let current = convert(event.locationInWindow, from: nil)
+        guard hypot(current.x - mouseDownPoint.x, current.y - mouseDownPoint.y) >= 4 else {
+            return
+        }
+        didStartDrag = true
+
+        let pbItem = NSPasteboardItem()
+        pbItem.setString(makePayload(), forType: .string)
+        let draggingItem = NSDraggingItem(pasteboardWriter: pbItem)
+
+        let hosting = NSHostingView(rootView: makePreview())
+        let targetSize = hosting.fittingSize
+        hosting.frame = NSRect(origin: .zero, size: targetSize)
+        hosting.layoutSubtreeIfNeeded()
+
+        let image = NSImage(size: targetSize)
+        if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            image.addRepresentation(rep)
+        }
+
+        let draggingFrame = NSRect(
+            x: mouseDownPoint.x - targetSize.width / 2,
+            y: mouseDownPoint.y - targetSize.height / 2,
+            width: targetSize.width,
+            height: targetSize.height
+        )
+        draggingItem.setDraggingFrame(draggingFrame, contents: image)
+        beginDraggingSession(with: [draggingItem], event: downEvent, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if !didStartDrag {
+            let point = convert(event.locationInWindow, from: nil)
+            if bounds.contains(point) {
+                onTap()
+            }
+        }
+        mouseDownEvent = nil
+        didStartDrag = false
+    }
+
+    func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+}
+
+private struct SidebarDragPreview: View {
+    let games: [GameEntry]
+    let manager: BuildManager
+
+    private var primaryGame: GameEntry? {
+        games.first
+    }
+
+    var body: some View {
+        let count = games.count
+        let title = primaryGame.map { manager.effectiveAppName(for: $0) } ?? "Game"
+
+        HStack(spacing: DesignSpacing.md) {
+            if let primaryGame {
+                AsyncGameIconView(
+                    iconURL: primaryGame.iconURL,
+                    fallbackImage: primaryGame.iconImage,
+                    size: 40,
+                    cornerRadius: 8,
+                    pixelSize: 96
+                ) {
+                    Image(systemName: "gamecontroller")
+                        .font(.title2)
+                        .frame(width: 40, height: 40)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 280, alignment: .leading)
+
+                if count > 1 {
+                    Text("+ \(count - 1) more \(count - 1 == 1 ? "game" : "games")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .fixedSize()
+
+            if count > 1 {
+                Text("\(count) games")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor, in: Capsule())
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, DesignSpacing.lg)
+        .padding(.vertical, DesignSpacing.md)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 1.25)
+        )
+        .background(alignment: .topLeading) {
+            if count > 1 {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
+                    )
+                    .offset(x: 6, y: 6)
+            }
+        }
+        .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+        .padding(.trailing, count > 1 ? 6 : 0)
+        .padding(.bottom, count > 1 ? 6 : 0)
+        .fixedSize()
+    }
+}
+
 private extension View {
     func sidebarCapsulePill(tint: Color, isSelected: Bool, backgroundOpacity: Double = 0.14) -> some View {
-        font(.caption.weight(.medium))
-            .foregroundStyle(isSelected ? Color.white : tint)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(
-                isSelected ? Color.white.opacity(0.22) : tint.opacity(backgroundOpacity),
-                in: Capsule()
-            )
+        capsuleBadge(
+            tint: tint,
+            size: .compact,
+            backgroundOpacity: backgroundOpacity,
+            isSelected: isSelected
+        )
     }
 }
 

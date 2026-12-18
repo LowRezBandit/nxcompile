@@ -321,9 +321,7 @@ private struct GeneralSettingsTab: View {
                             existingWorkFoldersBytes = nil
                             let folders = manager.games.flatMap(\.workFolders)
                             Task {
-                                let total = await Task.detached(priority: .userInitiated) {
-                                    BuildManager.workFoldersSizeBytes(for: folders)
-                                }.value
+                                let total = await manager.workFoldersSizeBytesAsync(for: folders)
                                 existingWorkFoldersBytes = total
                                 isCalculatingWorkFoldersSize = false
                                 showCleanExistingConfirm = true
@@ -552,10 +550,7 @@ private struct SettingsPathRow: View {
     let onReveal: (URL) -> Void
 
     private var existsOnDisk: Bool {
-        var isDir: ObjCBool = false
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDir)
-            && isDir.boolValue == chooseDirectories
+        BuildManager.pathExists(path, isDirectory: chooseDirectories)
     }
 
     var body: some View {
@@ -642,10 +637,7 @@ private struct SettingsPathStatusLabel: View {
         if let isValidOverride {
             return isValidOverride
         }
-        var isDir: ObjCBool = false
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDir)
-            && isDir.boolValue == isDirectory
+        return BuildManager.pathExists(path, isDirectory: isDirectory)
     }
 
     var body: some View {

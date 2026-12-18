@@ -35,11 +35,8 @@ struct EnvEditorSheet: View {
                 Spacer()
                 if let titleID {
                     Text("Title ID: \(titleID)")
+                        .capsuleBadge(tint: .secondary, size: .regular)
                         .font(.caption.weight(.medium).monospaced())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
                 }
             }
 
@@ -65,13 +62,7 @@ struct EnvEditorSheet: View {
 
             HStack {
                 if let fileURL {
-                    let revealTarget: URL? = {
-                        if FileManager.default.fileExists(atPath: fileURL.path) {
-                            return fileURL
-                        }
-                        let parent = fileURL.deletingLastPathComponent()
-                        return FileManager.default.fileExists(atPath: parent.path) ? parent : nil
-                    }()
+                    let revealTarget = manager.revealTarget(for: fileURL)
 
                     Button {
                         if let revealTarget {

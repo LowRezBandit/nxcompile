@@ -59,12 +59,7 @@ struct CustomBuildScriptEditorSheet: View {
             }
 
             HStack {
-                let revealTarget: URL? = {
-                    if FileManager.default.fileExists(atPath: scriptURL.path) {
-                        return scriptURL
-                    }
-                    return FileManager.default.fileExists(atPath: game.folderURL.path) ? game.folderURL : nil
-                }()
+                let revealTarget = manager.revealTarget(for: scriptURL, fallbackDirectory: game.folderURL)
 
                 Button {
                     if let revealTarget {

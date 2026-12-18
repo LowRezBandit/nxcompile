@@ -12,6 +12,7 @@ final class IconThumbnailCache {
     private nonisolated static let logger = Logger(subsystem: "com.nxcompile.app", category: "IconThumbnailCache")
 
     private let memoryCache = NSCache<NSString, NSImage>()
+    private let fastMemoryCache = NSCache<NSString, NSImage>()
     private let cacheDirectory: URL?
 
     init(cacheDirectory: URL? = nil) {
@@ -23,6 +24,15 @@ final class IconThumbnailCache {
             self.cacheDirectory = nil
         }
         memoryCache.countLimit = 400
+        fastMemoryCache.countLimit = 400
+    }
+
+    private nonisolated static func fastKey(for url: URL, maxPixelSize: Int) -> String {
+        "\(url.standardizedFileURL.path)_\(maxPixelSize)"
+    }
+
+    func cachedThumbnail(for url: URL, maxPixelSize: Int) -> NSImage? {
+        fastMemoryCache.object(forKey: Self.fastKey(for: url, maxPixelSize: maxPixelSize) as NSString)
     }
 
     nonisolated static func cacheKey(for url: URL, modTime: TimeInterval, maxPixelSize: Int) -> String {
@@ -34,9 +44,13 @@ final class IconThumbnailCache {
 
     func thumbnail(for url: URL, maxPixelSize: Int) async -> NSImage? {
         let cacheDirectory = cacheDirectory
-        let modTime = Self.sourceModTime(for: url)
-        let key = Self.cacheKey(for: url, modTime: modTime, maxPixelSize: maxPixelSize)
+        let key: String = await Task.detached(priority: .utility) {
+            let modTime = Self.sourceModTime(for: url)
+            return Self.cacheKey(for: url, modTime: modTime, maxPixelSize: maxPixelSize)
+        }.value
+
         if let inMemory = memoryCache.object(forKey: key as NSString) {
+            fastMemoryCache.setObject(inMemory, forKey: Self.fastKey(for: url, maxPixelSize: maxPixelSize) as NSString)
             return inMemory
         }
 
@@ -66,6 +80,7 @@ final class IconThumbnailCache {
             size: NSSize(width: loadedCGImage.width, height: loadedCGImage.height)
         )
         memoryCache.setObject(image, forKey: key as NSString)
+        fastMemoryCache.setObject(image, forKey: Self.fastKey(for: url, maxPixelSize: maxPixelSize) as NSString)
         return image
     }
 

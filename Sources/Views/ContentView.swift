@@ -70,9 +70,7 @@ struct ContentView: View {
             cleanAllFoldersBytes = nil
             let folders = manager.games.flatMap(\.workFolders)
             Task {
-                let total = await Task.detached(priority: .userInitiated) {
-                    BuildManager.workFoldersSizeBytes(for: folders)
-                }.value
+                let total = await manager.workFoldersSizeBytesAsync(for: folders)
                 guard showCleanAllFoldersConfirm else { return }
                 cleanAllFoldersBytes = total
                 presentCleanAllDialog = true
@@ -89,9 +87,7 @@ struct ContentView: View {
             cleanGameFoldersBytes = nil
             let folders = game.workFolders
             Task {
-                let total = await Task.detached(priority: .userInitiated) {
-                    BuildManager.workFoldersSizeBytes(for: folders)
-                }.value
+                let total = await manager.workFoldersSizeBytesAsync(for: folders)
                 guard manager.pendingCleanFoldersGame?.id == gameID else { return }
                 cleanGameFoldersBytes = total
                 presentCleanGameDialog = true

@@ -51,11 +51,8 @@ struct PanelHeader<LeadingAccessory: View, Trailing: View>: View {
 
                 if let badgeCount, badgeCount > 0 {
                     Text("\(badgeCount)")
+                        .capsuleBadge(tint: .secondary, size: .compact, backgroundOpacity: 0.14)
                         .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Color.secondary.opacity(0.14), in: Capsule())
                 }
 
                 leadingAccessory()
@@ -420,8 +417,9 @@ struct AsyncGameIconView<Placeholder: View>: View {
     @State private var loadedImage: NSImage?
 
     var body: some View {
+        let syncCached = iconURL.flatMap { IconThumbnailCache.shared.cachedThumbnail(for: $0, maxPixelSize: pixelSize) }
         Group {
-            if let img = loadedImage ?? fallbackImage {
+            if let img = loadedImage ?? syncCached ?? fallbackImage {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFit()
@@ -434,6 +432,10 @@ struct AsyncGameIconView<Placeholder: View>: View {
         .task(id: iconURL) {
             guard let iconURL else {
                 loadedImage = nil
+                return
+            }
+            if let cached = IconThumbnailCache.shared.cachedThumbnail(for: iconURL, maxPixelSize: pixelSize) {
+                loadedImage = cached
                 return
             }
             let thumb = await IconThumbnailCache.shared.thumbnail(for: iconURL, maxPixelSize: pixelSize)

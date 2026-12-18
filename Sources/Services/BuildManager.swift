@@ -43,9 +43,11 @@ final class BuildManager {
         }
     }
 
-    var resumableQueueGameIDs: [String] = []
+    var hasInterruptedQueue: Bool = false
     private var pendingRestoreQueueIDs: [String] = []
+    private var pendingRestoreBuildingID: String?
     private var lastSavedPendingQueueIDs: [String] = []
+    private var lastSavedPendingBuildingID: String?
     var inspectedLogGameID: String?
     var followActiveBuild: Bool = true
     var currentBuildName: String = ""
@@ -120,6 +122,7 @@ final class BuildManager {
         static let checkedGameIDs = "checkedGameIDs"
         static let lastSelectedGameID = "lastSelectedGameID"
         static let pendingQueueGameIDs = "pendingQueueGameIDs"
+        static let pendingBuildingGameID = "pendingBuildingGameID"
         static let volumeBookmarks = "volumeBookmarks"
         static let autoReconnectNetworkDrives = "autoReconnectNetworkDrives"
     }
@@ -281,6 +284,7 @@ final class BuildManager {
     private var loadGamesTask: Task<Void, Never>?
     private var activeSnapshotKey: LibrarySnapshotKey?
     private var metadataScanTask: Task<Void, Never>?
+    private var bundleSizeScanTask: Task<Void, Never>?
     private var buildActivity: NSObjectProtocol?
 
     private static let stepRegex = try? NSRegularExpression(
@@ -372,8 +376,11 @@ final class BuildManager {
         autoReconnectNetworkDrives = defaults.bool(forKey: DefaultsKey.autoReconnectNetworkDrives)
         selectedGameID = defaults.string(forKey: DefaultsKey.lastSelectedGameID)
         let savedPending = defaults.stringArray(forKey: DefaultsKey.pendingQueueGameIDs) ?? []
+        let savedBuildingID = defaults.string(forKey: DefaultsKey.pendingBuildingGameID)
         pendingRestoreQueueIDs = savedPending
+        pendingRestoreBuildingID = savedBuildingID
         lastSavedPendingQueueIDs = savedPending
+        lastSavedPendingBuildingID = savedBuildingID
         showOnboardingSheet = PreflightChecker.needsOnboarding(
             sourcesPath: sourcesPath,
             nxnativeRepoPath: nxnativeRepoPath
@@ -390,6 +397,15 @@ final class BuildManager {
             loadGames()
         }
         requestNotificationPermission()
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.terminateActiveProcessSynchronouslyOnQuit()
+            }
+        }
     }
 
     #if DEBUG
@@ -1023,7 +1039,8 @@ final class BuildManager {
                 isSelected: $0.isSelected,
                 status: $0.status,
                 lastBuildDuration: $0.lastBuildDuration,
-                log: $0.log
+                log: $0.log,
+                buildInfo: $0.buildInfo
             ))
         })
         let useSavedChecked = games.isEmpty
@@ -1089,6 +1106,7 @@ final class BuildManager {
 
             refreshAppFreshness()
             scheduleBackgroundMetadataScan(for: merged)
+            scheduleBackgroundBundleSizeScan(for: merged, snapshotKey: snapshotKey)
         }
     }
 
@@ -1193,7 +1211,8 @@ final class BuildManager {
                             isSelected: $0.isSelected,
                             status: $0.status,
                             lastBuildDuration: $0.lastBuildDuration,
-                            log: $0.log
+                            log: $0.log,
+                            buildInfo: $0.buildInfo
                         ))
                     })
 
@@ -1223,6 +1242,56 @@ final class BuildManager {
                             selectedGameID = mergedExpanded.first?.id ?? games.first?.id
                         }
                     }
+                }
+            }
+        }
+    }
+
+    private func scheduleBackgroundBundleSizeScan(for entries: [GameEntry], snapshotKey: LibrarySnapshotKey) {
+        bundleSizeScanTask?.cancel()
+
+        let targets: [(id: String, appName: String, appURLs: [URL])] = entries.compactMap { entry in
+            guard !entry.builtAppURLs.isEmpty,
+                  entry.buildInfo.contains(where: { $0.sizeBytes == nil })
+            else {
+                return nil
+            }
+            return (entry.id, effectiveAppName(for: entry), entry.builtAppURLs)
+        }
+        guard !targets.isEmpty else { return }
+
+        bundleSizeScanTask = Task { [weak self] in
+            var anyUpdated = false
+            for target in targets {
+                if Task.isCancelled {
+                    return
+                }
+                let info = await Task.detached(priority: .utility) {
+                    target.appURLs.compactMap {
+                        GameScanner.readBuildArtifactInfo(at: $0, fallbackAppName: target.appName, skipBundleSize: false)?.info
+                    }
+                }.value
+
+                if Task.isCancelled {
+                    return
+                }
+                guard let self, !info.isEmpty,
+                      let idx = games.firstIndex(where: { $0.id == target.id })
+                else {
+                    continue
+                }
+                games[idx].buildInfo = info
+                anyUpdated = true
+            }
+
+            if anyUpdated, !Task.isCancelled, let self, activeSnapshotKey == snapshotKey {
+                let snapshot = LibrarySnapshot(
+                    key: snapshotKey,
+                    selectedGameID: selectedGameID,
+                    entries: games.map(CachedGameEntry.init)
+                )
+                Task.detached(priority: .utility) {
+                    Self.saveLibrarySnapshot(snapshot)
                 }
             }
         }
@@ -1342,9 +1411,30 @@ final class BuildManager {
     }
 
     @discardableResult
+    func enqueueAndPrioritize(
+        ids: [String],
+        clearCheckboxes: Bool = false,
+        startIfIdle: Bool = true
+    ) -> [String] {
+        let added = enqueueGames(ids: ids, clearCheckboxes: clearCheckboxes, startIfIdle: false)
+        if !isBuilding {
+            for id in ids.reversed() {
+                moveQueuedItemToTop(id: id)
+            }
+            if startIfIdle, queueItems.contains(where: { $0.status == .queued }) {
+                startQueueLoop()
+            }
+        }
+        return added
+    }
+
+    @discardableResult
     func enqueueHighlighted(_ ids: Set<String>, startIfIdle: Bool = true) -> [String] {
         let orderedIDs = games.map(\.id).filter { ids.contains($0) }
-        return enqueueGames(ids: orderedIDs, clearCheckboxes: false, startIfIdle: startIfIdle)
+        if startIfIdle {
+            return enqueueAndPrioritize(ids: orderedIDs, clearCheckboxes: false, startIfIdle: true)
+        }
+        return enqueueGames(ids: orderedIDs, clearCheckboxes: false, startIfIdle: false)
     }
 
     func buildSelected(matching ids: Set<String>? = nil, startIfIdle: Bool = true) {
@@ -1357,7 +1447,11 @@ final class BuildManager {
         }.map(\.id)
 
         if !checkedIDs.isEmpty {
-            enqueueGames(ids: checkedIDs, clearCheckboxes: true, startIfIdle: startIfIdle)
+            if startIfIdle {
+                enqueueAndPrioritize(ids: checkedIDs, clearCheckboxes: true, startIfIdle: true)
+            } else {
+                enqueueGames(ids: checkedIDs, clearCheckboxes: true, startIfIdle: false)
+            }
             return
         }
 
@@ -1369,7 +1463,11 @@ final class BuildManager {
             }
             return true
         }.map(\.id)
-        enqueueGames(ids: highlightedIDs, clearCheckboxes: false, startIfIdle: startIfIdle)
+        if startIfIdle {
+            enqueueAndPrioritize(ids: highlightedIDs, clearCheckboxes: false, startIfIdle: true)
+        } else {
+            enqueueGames(ids: highlightedIDs, clearCheckboxes: false, startIfIdle: false)
+        }
     }
 
     func buildAll() {
@@ -1377,11 +1475,11 @@ final class BuildManager {
         enqueueGames(ids: ids, clearCheckboxes: false)
     }
 
-    func buildSingle(_ id: String) {
+    func buildSingle(_ id: String, startIfIdle: Bool = true) {
         if isBuilding {
             toggleQueue(id)
         } else {
-            enqueueGames(ids: [id], clearCheckboxes: false)
+            enqueueAndPrioritize(ids: [id], clearCheckboxes: false, startIfIdle: startIfIdle)
         }
     }
 
@@ -1405,6 +1503,10 @@ final class BuildManager {
 
     var hasQueuedOrBuildingItems: Bool {
         queueItems.contains { $0.status == .queued || $0.status == .building }
+    }
+
+    var hasCancellableQueueItems: Bool {
+        queueItems.contains { $0.status == .queued || $0.status == .building || $0.status == .stopped }
     }
 
     var hasFinishedQueueItems: Bool {
@@ -1463,11 +1565,27 @@ final class BuildManager {
     }
 
     @discardableResult
-    func enqueueGames(ids: [String], clearCheckboxes: Bool = true, startIfIdle: Bool = true) -> [String] {
+    func enqueueGames(
+        ids: [String],
+        clearCheckboxes: Bool = true,
+        startIfIdle: Bool = true,
+        insertBeforeTargetID: String? = nil,
+        insertAfterBuilding: Bool = false
+    ) -> [String] {
         guard !ids.isEmpty else { return [] }
 
-        if !isBuilding {
+        if !isBuilding, startIfIdle {
             queueItems.removeAll { $0.status.isFinished }
+        }
+
+        var insertionIndex: Int? = if insertAfterBuilding,
+                                      let buildingIdx = queueItems.firstIndex(where: { $0.status == .building })
+        {
+            buildingIdx + 1
+        } else {
+            insertBeforeTargetID.flatMap { targetID in
+                queueItems.firstIndex(where: { $0.id == targetID && $0.status == .queued })
+            }
         }
 
         var addedIDs: [String] = []
@@ -1479,8 +1597,21 @@ final class BuildManager {
                 continue
             }
 
-            queueItems.removeAll { $0.id == id }
-            queueItems.append(BuildQueueItem(id: id, gameName: effectiveAppName(for: games[gameIdx]), status: .queued))
+            if let existingIdx = queueItems.firstIndex(where: { $0.id == id }) {
+                queueItems.remove(at: existingIdx)
+                if let currentInsert = insertionIndex, existingIdx < currentInsert {
+                    insertionIndex = max(0, currentInsert - 1)
+                }
+            }
+
+            let newItem = BuildQueueItem(id: id, gameName: effectiveAppName(for: games[gameIdx]), status: .queued)
+            if let idx = insertionIndex, idx <= queueItems.count {
+                queueItems.insert(newItem, at: idx)
+                insertionIndex = idx + 1
+            } else {
+                queueItems.append(newItem)
+            }
+
             games[gameIdx].status = .queued
             games[gameIdx].lastBuildDuration = nil
             games[gameIdx].log = ""
@@ -1497,6 +1628,9 @@ final class BuildManager {
         totalCount = queueItems.count
 
         if !addedIDs.isEmpty {
+            if !isBuilding, let firstAdded = addedIDs.first {
+                inspectedLogGameID = firstAdded
+            }
             showQueueToast(addedIDs: addedIDs)
         }
 
@@ -1589,6 +1723,65 @@ final class BuildManager {
         queueItems.swapAt(idx, targetIdx)
     }
 
+    func moveQueuedItemToTop(id: String) {
+        guard let idx = queueItems.firstIndex(where: { $0.id == id && $0.status == .queued }),
+              let firstQueuedIdx = queueItems.firstIndex(where: { $0.status == .queued }),
+              firstQueuedIdx < idx
+        else {
+            return
+        }
+        let item = queueItems.remove(at: idx)
+        queueItems.insert(item, at: firstQueuedIdx)
+    }
+
+    func removeQueueItems(ids: Set<String>) {
+        let removableIDs = queueItems
+            .filter { ids.contains($0.id) && $0.status != .building }
+            .map(\.id)
+        for id in removableIDs {
+            cancelQueueItem(id: id)
+        }
+    }
+
+    private func resetQueueItemForRetry(at qIdx: Int) -> Bool {
+        let id = queueItems[qIdx].id
+        guard let gIdx = games.firstIndex(where: { $0.id == id }) else { return false }
+
+        queueItems[qIdx].status = .queued
+        queueItems[qIdx].progress = 0
+        queueItems[qIdx].stepLabel = ""
+        queueItems[qIdx].duration = nil
+        queueItems[qIdx].startDate = nil
+        queueItems[qIdx].etaSeconds = nil
+
+        games[gIdx].status = .queued
+        games[gIdx].lastBuildDuration = nil
+        games[gIdx].log = ""
+        return true
+    }
+
+    func retryQueueItems(ids: Set<String>, startIfIdle: Bool = true) {
+        var retriedCount = 0
+        for qIdx in queueItems.indices where ids.contains(queueItems[qIdx].id) {
+            switch queueItems[qIdx].status {
+            case .failed, .cancelled, .stopped:
+                break
+            case .idle, .queued, .building, .succeeded:
+                continue
+            }
+
+            if resetQueueItemForRetry(at: qIdx) {
+                retriedCount += 1
+            }
+        }
+
+        guard retriedCount > 0 else { return }
+        totalCount = queueItems.count
+        if startIfIdle, !isBuilding {
+            startQueueLoop()
+        }
+    }
+
     func moveQueuedItem(draggedID: String, toTargetID targetID: String) {
         guard draggedID != targetID,
               let fromIdx = queueItems.firstIndex(where: { $0.id == draggedID }),
@@ -1643,38 +1836,7 @@ final class BuildManager {
     }
 
     func retryAllIncompleteQueueItems(startIfIdle: Bool = true) {
-        var retriedCount = 0
-
-        for qIdx in queueItems.indices {
-            switch queueItems[qIdx].status {
-            case .failed, .cancelled, .stopped:
-                break
-            case .idle, .queued, .building, .succeeded:
-                continue
-            }
-
-            let id = queueItems[qIdx].id
-            guard let gIdx = games.firstIndex(where: { $0.id == id }) else { continue }
-
-            queueItems[qIdx].status = .queued
-            queueItems[qIdx].progress = 0
-            queueItems[qIdx].stepLabel = ""
-            queueItems[qIdx].duration = nil
-            queueItems[qIdx].startDate = nil
-            queueItems[qIdx].etaSeconds = nil
-
-            games[gIdx].status = .queued
-            games[gIdx].lastBuildDuration = nil
-            games[gIdx].log = ""
-            retriedCount += 1
-        }
-
-        guard retriedCount > 0 else { return }
-        totalCount = queueItems.count
-
-        if startIfIdle, !isBuilding {
-            startQueueLoop()
-        }
+        retryQueueItems(ids: Set(queueItems.map(\.id)), startIfIdle: startIfIdle)
     }
 
     func clearFinishedQueueItems() {
@@ -1693,58 +1855,121 @@ final class BuildManager {
         }
     }
 
+    func clearAllQueueItems() {
+        guard !isBuilding else { return }
+        let resetIDs = Set(queueItems.filter { $0.status == .queued || $0.status == .stopped }.map(\.id))
+        queueItems.removeAll { $0.status != .building }
+        for i in games.indices where resetIDs.contains(games[i].id) {
+            games[i].status = .idle
+        }
+        hasInterruptedQueue = false
+        totalCount = queueItems.count
+        completedCount = 0
+    }
+
     @discardableResult
-    func resumeInterruptedQueue(startIfIdle: Bool = true) -> [String] {
-        let ids = resumableQueueGameIDs
-        guard !ids.isEmpty else { return [] }
-        discardInterruptedQueue()
-        return enqueueGames(ids: ids, clearCheckboxes: false, startIfIdle: startIfIdle)
+    func restartInterruptedQueue(startIfIdle: Bool = true) -> [String] {
+        var restartedIDs: [String] = []
+        for i in queueItems.indices where queueItems[i].status == .stopped {
+            if resetQueueItemForRetry(at: i) {
+                restartedIDs.append(queueItems[i].id)
+            }
+        }
+        hasInterruptedQueue = false
+        let queuedIDs = queueItems.filter { $0.status == .queued }.map(\.id)
+        if startIfIdle, !isBuilding, !queuedIDs.isEmpty {
+            startQueueLoop()
+        }
+        return restartedIDs.isEmpty ? queuedIDs : restartedIDs
     }
 
     func discardInterruptedQueue() {
-        resumableQueueGameIDs = []
+        hasInterruptedQueue = false
         pendingRestoreQueueIDs = []
+        pendingRestoreBuildingID = nil
         lastSavedPendingQueueIDs = []
+        lastSavedPendingBuildingID = nil
         UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingQueueGameIDs)
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingBuildingGameID)
     }
 
-    func restoreResumableQueue(from savedIDs: [String]) {
+    func restoreResumableQueue(from savedIDs: [String], buildingID: String? = nil) {
         pendingRestoreQueueIDs = savedIDs
+        pendingRestoreBuildingID = buildingID
         resolveResumableQueue(against: games)
     }
 
     private func resolveResumableQueue(against loadedGames: [GameEntry]) {
         guard !pendingRestoreQueueIDs.isEmpty else { return }
-        let validIDs = Set(loadedGames.map(\.id))
-        let filtered = pendingRestoreQueueIDs.filter { validIDs.contains($0) }
+        let gamesByID = Dictionary(uniqueKeysWithValues: loadedGames.map { ($0.id, $0) })
+        let filtered = pendingRestoreQueueIDs.filter { gamesByID[$0] != nil }
+        let buildingID = pendingRestoreBuildingID
         pendingRestoreQueueIDs = []
-        if !isBuilding, !filtered.isEmpty {
-            resumableQueueGameIDs = filtered
-        } else if filtered.isEmpty {
-            lastSavedPendingQueueIDs = []
-            UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingQueueGameIDs)
+        pendingRestoreBuildingID = nil
+
+        guard !isBuilding, !filtered.isEmpty else {
+            if filtered.isEmpty {
+                lastSavedPendingQueueIDs = []
+                lastSavedPendingBuildingID = nil
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingQueueGameIDs)
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingBuildingGameID)
+            }
+            return
+        }
+
+        var restoredItems: [BuildQueueItem] = []
+        for id in filtered {
+            guard let game = gamesByID[id] else { continue }
+            if queueItems.contains(where: { $0.id == id }) {
+                continue
+            }
+            let status: BuildStatus = (id == buildingID) ? .stopped : .queued
+            restoredItems.append(BuildQueueItem(id: id, gameName: effectiveAppName(for: game), status: status))
+            if let gameIdx = games.firstIndex(where: { $0.id == id }) {
+                games[gameIdx].status = status
+            }
+        }
+
+        if !restoredItems.isEmpty {
+            queueItems.append(contentsOf: restoredItems)
+            totalCount = queueItems.count
+            hasInterruptedQueue = true
         }
     }
 
     private func syncPendingQueueDefaults() {
-        let pendingIDs = queueItems
-            .filter { $0.status == .building || $0.status == .queued }
-            .map(\.id)
-        guard pendingIDs != lastSavedPendingQueueIDs else { return }
-        lastSavedPendingQueueIDs = pendingIDs
-        if pendingIDs.isEmpty {
-            UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingQueueGameIDs)
-        } else {
-            UserDefaults.standard.set(pendingIDs, forKey: DefaultsKey.pendingQueueGameIDs)
+        let pendingItems = queueItems.filter {
+            $0.status == .building || $0.status == .queued || (hasInterruptedQueue && $0.status == .stopped)
+        }
+        let pendingIDs = pendingItems.map(\.id)
+        let buildingID = queueItems.first(where: { $0.status == .building })?.id
+            ?? (hasInterruptedQueue ? queueItems.first(where: { $0.status == .stopped })?.id : nil)
+
+        if pendingIDs != lastSavedPendingQueueIDs {
+            lastSavedPendingQueueIDs = pendingIDs
+            if pendingIDs.isEmpty {
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingQueueGameIDs)
+            } else {
+                UserDefaults.standard.set(pendingIDs, forKey: DefaultsKey.pendingQueueGameIDs)
+            }
+        }
+        if buildingID != lastSavedPendingBuildingID {
+            lastSavedPendingBuildingID = buildingID
+            if let buildingID {
+                UserDefaults.standard.set(buildingID, forKey: DefaultsKey.pendingBuildingGameID)
+            } else {
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingBuildingGameID)
+            }
         }
     }
 
     func cancelAllBuilds() {
         stopRequested = true
-        for i in queueItems.indices where queueItems[i].status == .queued {
+        hasInterruptedQueue = false
+        for i in queueItems.indices where queueItems[i].status == .queued || queueItems[i].status == .stopped {
             queueItems[i].status = .cancelled
         }
-        for i in games.indices where games[i].status == .queued {
+        for i in games.indices where games[i].status == .queued || games[i].status == .stopped {
             games[i].status = .cancelled
         }
         terminateActiveProcess()
@@ -1752,6 +1977,19 @@ final class BuildManager {
 
     func stopBuild() {
         cancelAllBuilds()
+    }
+
+    func terminateActiveProcessSynchronouslyOnQuit() {
+        guard let proc = activeProcess, proc.isRunning else { return }
+        let pid = proc.processIdentifier
+        Self.killProcessTree(rootPID: pid, signal: SIGTERM)
+        let deadline = Date().addingTimeInterval(0.4)
+        while proc.isRunning, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if proc.isRunning {
+            Self.killProcessTree(rootPID: pid, signal: SIGKILL)
+        }
     }
 
     private func terminateActiveProcess() {
@@ -2124,6 +2362,28 @@ final class BuildManager {
         return GameDiskUsage(builtBytes: builtBytes, sourceBytes: srcSum, workBytes: workSum)
     }
 
+    func workFoldersSizeBytesAsync(for folders: [URL]) async -> Int64 {
+        await Task.detached(priority: .userInitiated) {
+            Self.workFoldersSizeBytes(for: folders)
+        }.value
+    }
+
+    nonisolated static func pathExists(_ path: String, isDirectory: Bool) -> Bool {
+        var isDir: ObjCBool = false
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDir)
+            && isDir.boolValue == isDirectory
+    }
+
+    func revealTarget(for fileURL: URL, fallbackDirectory: URL? = nil) -> URL? {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: fileURL.path) {
+            return fileURL
+        }
+        let fallback = fallbackDirectory ?? fileURL.deletingLastPathComponent()
+        return fm.fileExists(atPath: fallback.path) ? fallback : nil
+    }
+
     func cachedLibraryDiskUsage() -> GameDiskUsage {
         games.reduce(GameDiskUsage()) { partial, game in
             if let cached = diskUsageCache[game.id] {
@@ -2419,6 +2679,7 @@ final class BuildManager {
 
         stopRequested = false
         cancelCurrentRequested = false
+        hasInterruptedQueue = false
         isBuilding = true
         completedCount = 0
         totalCount = queueItems.count
@@ -2842,7 +3103,7 @@ final class BuildManager {
     }
 
     /// Builds CLI arguments passed to `scripts/build_ipa_from_nsp.py` for the given game.
-    func buildScriptArguments(for game: GameEntry) -> [String] {
+    func buildScriptArguments(for game: GameEntry, preparedIconURL: URL? = nil) -> [String] {
         var args: [String] = [
             "scripts/build_ipa_from_nsp.py",
             game.folderURL.path,
@@ -2873,7 +3134,7 @@ final class BuildManager {
         }
 
         if let iconURL = game.iconURL {
-            let buildIconURL = GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
+            let buildIconURL = preparedIconURL ?? GameScanner.prepareBuildIcon(from: iconURL) ?? iconURL
             args.append("--icon")
             args.append(buildIconURL.path)
         }
@@ -2893,82 +3154,114 @@ final class BuildManager {
 
     func runBuild(for game: GameEntry) async -> Int32 {
         let gameID = game.id
+        let folderURL = game.folderURL
+        let outputDir = outputDirectoryURL(for: game)
+        let currentBuildRootMode = buildRootMode
+        let buildRootDir = customBuildRootURL
+        let repoURL = nxnativeRepoURL
+        let extraPathSnapshot = extraPath
+        let iconURL = game.iconURL
+
+        enum LaunchPrepResult {
+            case custom(executable: URL, arguments: [String], workingDirectory: URL)
+            case standard(
+                executable: URL,
+                prefixArgs: [String],
+                workingDirectory: URL,
+                extraEnv: [String: String],
+                preparedIconURL: URL?
+            )
+            case failure(String)
+        }
+
+        let prep = await Task.detached(priority: .userInitiated) { () -> LaunchPrepResult in
+            if let customScriptURL = GameScanner.customBuildScriptURL(in: folderURL) {
+                let scriptContents = (try? String(contentsOf: customScriptURL, encoding: .utf8)) ?? ""
+                if scriptContents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return .failure("Error: Custom build.sh is empty — add commands or delete build.sh to use the standard build.\n")
+                }
+                return .custom(
+                    executable: URL(fileURLWithPath: "/bin/bash"),
+                    arguments: [customScriptURL.lastPathComponent],
+                    workingDirectory: folderURL
+                )
+            }
+
+            if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: outputDir) {
+                return .failure(
+                    "Error: Volume '\(unmountedVolume)' is not mounted for output folder \(outputDir.path). Connect or mount the drive before building.\n"
+                )
+            }
+            do {
+                try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            } catch {
+                return .failure("Error: Failed to create output directory at \(outputDir.path): \(error.localizedDescription)\n")
+            }
+
+            if currentBuildRootMode == .custom {
+                guard let buildRootDir else {
+                    return .failure("Error: Intermediate Build Folder is set to Custom Folder, but no folder path is configured.\n")
+                }
+                if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: buildRootDir) {
+                    return .failure(
+                        "Error: Volume '\(unmountedVolume)' is not mounted for intermediate build folder \(buildRootDir.path). Connect or mount the drive before building.\n"
+                    )
+                }
+                do {
+                    try FileManager.default.createDirectory(at: buildRootDir, withIntermediateDirectories: true)
+                } catch {
+                    return .failure("Error: Failed to create intermediate build folder at \(buildRootDir.path): \(error.localizedDescription)\n")
+                }
+            }
+
+            let venvDir = repoURL.appendingPathComponent(".venv")
+            let venvPython = venvDir.appendingPathComponent("bin/python3")
+            var prefixArgs: [String] = []
+            var env = ["PYTHONUNBUFFERED": "1"]
+            let executable: URL
+            if let resolvedPython = PreflightChecker.autoDetectPython(
+                repoURL: repoURL,
+                repoExists: FileManager.default.fileExists(atPath: repoURL.path),
+                extraPath: extraPathSnapshot
+            ) {
+                executable = URL(fileURLWithPath: resolvedPython)
+                if resolvedPython == venvPython.path {
+                    env["VIRTUAL_ENV"] = venvDir.path
+                }
+            } else {
+                executable = URL(fileURLWithPath: "/usr/bin/env")
+                prefixArgs.append("python3")
+            }
+
+            let preparedIcon = iconURL.flatMap { GameScanner.prepareBuildIcon(from: $0) }
+            return .standard(
+                executable: executable,
+                prefixArgs: prefixArgs,
+                workingDirectory: repoURL,
+                extraEnv: env,
+                preparedIconURL: preparedIcon
+            )
+        }.value
+
         let executableURL: URL
         let arguments: [String]
         let workingDirectory: URL
         var extraEnv: [String: String] = [:]
 
-        if let customScriptURL = GameScanner.customBuildScriptURL(in: game.folderURL) {
-            let scriptContents = (try? String(contentsOf: customScriptURL, encoding: .utf8)) ?? ""
-            if scriptContents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                appendLog("Error: Custom build.sh is empty — add commands or delete build.sh to use the standard build.\n", for: gameID)
-                return -1
-            }
-            executableURL = URL(fileURLWithPath: "/bin/bash")
-            arguments = [customScriptURL.lastPathComponent]
-            workingDirectory = game.folderURL
-        } else {
-            let outputDir = outputDirectoryURL(for: game)
-            if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: outputDir) {
-                appendLog(
-                    "Error: Volume '\(unmountedVolume)' is not mounted for output folder \(outputDir.path). Connect or mount the drive before building.\n",
-                    for: gameID
-                )
-                return -1
-            }
-            do {
-                try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
-            } catch {
-                appendLog("Error: Failed to create output directory at \(outputDir.path): \(error.localizedDescription)\n", for: gameID)
-                return -1
-            }
-
-            if buildRootMode == .custom {
-                guard let buildRootDir = customBuildRootURL else {
-                    appendLog("Error: Intermediate Build Folder is set to Custom Folder, but no folder path is configured.\n", for: gameID)
-                    return -1
-                }
-                if let unmountedVolume = PreflightChecker.unmountedVolumeName(for: buildRootDir) {
-                    appendLog(
-                        "Error: Volume '\(unmountedVolume)' is not mounted for intermediate build folder \(buildRootDir.path). Connect or mount the drive before building.\n",
-                        for: gameID
-                    )
-                    return -1
-                }
-                do {
-                    try FileManager.default.createDirectory(at: buildRootDir, withIntermediateDirectories: true)
-                } catch {
-                    appendLog("Error: Failed to create intermediate build folder at \(buildRootDir.path): \(error.localizedDescription)\n", for: gameID)
-                    return -1
-                }
-            }
-
-            await refreshXcrunCache()
-
-            let repoURL = nxnativeRepoURL
-            let venvDir = repoURL.appendingPathComponent(".venv")
-            let venvPython = venvDir.appendingPathComponent("bin/python3")
-
-            var args: [String] = []
-            if let resolvedPython = PreflightChecker.autoDetectPython(
-                repoURL: repoURL,
-                repoExists: FileManager.default.fileExists(atPath: repoURL.path),
-                extraPath: extraPath
-            ) {
-                executableURL = URL(fileURLWithPath: resolvedPython)
-                if resolvedPython == venvPython.path {
-                    extraEnv["VIRTUAL_ENV"] = venvDir.path
-                }
-            } else {
-                executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                args.append("python3")
-            }
-
-            args.append(contentsOf: buildScriptArguments(for: game))
-
+        switch prep {
+        case let .failure(message):
+            appendLog(message, for: gameID)
+            return -1
+        case let .custom(executable, args, workDir):
+            executableURL = executable
             arguments = args
-            workingDirectory = repoURL
-            extraEnv["PYTHONUNBUFFERED"] = "1"
+            workingDirectory = workDir
+        case let .standard(executable, prefixArgs, workDir, env, preparedIcon):
+            await refreshXcrunCache()
+            executableURL = executable
+            arguments = prefixArgs + buildScriptArguments(for: game, preparedIconURL: preparedIcon)
+            workingDirectory = workDir
+            extraEnv = env
         }
 
         let cmdPreview = ([executableURL.lastPathComponent] + arguments).joined(separator: " ")
@@ -2997,6 +3290,7 @@ final class BuildManager {
             process.environment = env
 
             let pipe = Pipe()
+            process.standardInput = FileHandle.nullDevice
             process.standardOutput = pipe
             process.standardError = pipe
 

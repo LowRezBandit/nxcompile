@@ -15,6 +15,7 @@ struct LogPaneView: View {
     @State private var copyResetTask: Task<Void, Never>?
     @State private var showClearLogsConfirm = false
     @State private var dismissedFailureKeys: Set<String> = []
+    @State private var expandedFailureKeys: Set<String> = []
     @FocusState private var isSearchFocused: Bool
 
     private static let minFontSize: Double = 9.0
@@ -91,13 +92,9 @@ struct LogPaneView: View {
                     activeBuildBadge
                 } else if !showCombinedLog, let game = inspectedLogGame {
                     Text(manager.effectiveAppName(for: game))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .padding(.horizontal, DesignSpacing.sm)
-                        .padding(.vertical, 3)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                        .capsuleBadge(tint: .secondary, size: .regular)
                         .help("Showing log for \(manager.effectiveAppName(for: game))")
                 }
             }
@@ -476,11 +473,60 @@ struct LogPaneView: View {
                         .textSelection(.enabled)
                         .padding(.top, 2)
                 }
+
+                if !diagnosis.steps.isEmpty {
+                    let isExpanded = expandedFailureKeys.contains(failureKey)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            if isExpanded {
+                                expandedFailureKeys.remove(failureKey)
+                            } else {
+                                expandedFailureKeys.insert(failureKey)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: DesignSpacing.xs) {
+                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                            Text("Troubleshooting steps (\(diagnosis.steps.count))")
+                                .font(.caption.weight(.medium))
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, DesignSpacing.xs)
+                    .accessibilityLabel(isExpanded ? "Hide troubleshooting steps" : "Show troubleshooting steps")
+
+                    if isExpanded {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(Array(diagnosis.steps.enumerated()), id: \.offset) { idx, step in
+                                Text("\(idx + 1). \(step)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
             }
 
             Spacer(minLength: DesignSpacing.sm)
 
             HStack(spacing: DesignSpacing.xs) {
+                if diagnosis.title == "Source File Access Failed" {
+                    Button {
+                        manager.revealInFinder(game.folderURL)
+                    } label: {
+                        Image(systemName: "folder")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Reveal source folder in Finder")
+                    .accessibilityLabel("Reveal source folder in Finder")
+                }
+
                 Button {
                     performRecoveryAction(diagnosis.action, for: game)
                 } label: {

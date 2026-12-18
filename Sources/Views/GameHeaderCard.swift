@@ -178,11 +178,7 @@ struct GameHeaderCard: View {
                                                             .foregroundStyle(.secondary)
                                                     }
                                                     Text(kind.label)
-                                                        .font(.caption2.weight(.semibold))
-                                                        .foregroundStyle(kind.color)
-                                                        .padding(.horizontal, 7)
-                                                        .padding(.vertical, 2)
-                                                        .background(kind.color.opacity(0.14), in: Capsule())
+                                                        .capsuleBadge(tint: kind.color, size: .small)
                                                 }
                                             }
 
@@ -193,11 +189,8 @@ struct GameHeaderCard: View {
 
                                             if let version = pkg.version {
                                                 Text(version)
+                                                    .capsuleBadge(tint: .secondary, size: .small)
                                                     .font(.caption2.weight(.medium))
-                                                    .foregroundStyle(.secondary)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(Color.secondary.opacity(0.12), in: Capsule())
                                             }
 
                                             Spacer(minLength: 0)
@@ -475,11 +468,7 @@ struct GameHeaderCard: View {
             }
             Text(status.label)
         }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(status.color)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(status.color.opacity(0.14), in: Capsule())
+        .capsuleBadge(tint: status.color, size: .small)
 
         if let helpText = status.helpText {
             pill.help(helpText)
@@ -686,13 +675,9 @@ struct GameHeaderCard: View {
                     ProgressView()
                         .controlSize(.small)
                     Text("Building…")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, DesignSpacing.sm)
-                .padding(.vertical, 3)
+                .capsuleBadge(tint: .secondary, size: .regular)
                 .frame(minHeight: 22)
-                .background(Color.secondary.opacity(0.12), in: Capsule())
                 .help("Build in progress (cancel from the Build Queue)")
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Build in progress")

@@ -24,11 +24,8 @@ struct PreflightDiagnosticsView: View {
                         Text(summary.label)
                             .lineLimit(1)
                     }
+                    .capsuleBadge(tint: summary.color, size: .regular)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(summary.color)
-                    .padding(.horizontal, DesignSpacing.sm)
-                    .padding(.vertical, 3)
-                    .background(summary.color.opacity(0.14), in: Capsule())
                     .id(manager.lastPreflightCheckDate)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.2), value: manager.lastPreflightCheckDate)
@@ -97,11 +94,7 @@ struct PreflightDiagnosticsView: View {
                                         .font(.callout.weight(.medium))
                                     if !item.isRequired, item.status != .passed {
                                         Text("Optional")
-                                            .font(.caption2.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1)
-                                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                                            .capsuleBadge(tint: .secondary, size: .compact)
                                     }
                                 }
                                 Text(item.detail)

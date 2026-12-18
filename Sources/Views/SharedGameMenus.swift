@@ -120,7 +120,7 @@ struct GameMenuActions: View {
                         _ = manager.enqueueGames(ids: [game.id], clearCheckboxes: false, startIfIdle: false)
                     } label: {
                         let displayName = manager.effectiveAppName(for: game)
-                        Label("Stage \(displayName) in Queue", systemImage: "tray.and.arrow.down")
+                        Label("Add \(displayName) to Queue", systemImage: "tray.and.arrow.down")
                     }
                 }
             }

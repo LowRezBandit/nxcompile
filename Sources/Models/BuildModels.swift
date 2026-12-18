@@ -620,3 +620,28 @@ struct NXNativeToolchainInfo: Equatable, Sendable {
     let chain: String?
     let headCommit: String?
 }
+
+enum SidebarDragPayload {
+    private static let prefix = "nxcompile-sidebar-drag:"
+
+    static func encode(gameIDs: [String]) -> String {
+        guard let data = try? JSONEncoder().encode(gameIDs),
+              let json = String(data: data, encoding: .utf8)
+        else {
+            return prefix + "[]"
+        }
+        return prefix + json
+    }
+
+    static func decode(_ string: String) -> [String]? {
+        guard string.hasPrefix(prefix) else { return nil }
+        let json = String(string.dropFirst(prefix.count))
+        guard let data = json.data(using: .utf8),
+              let ids = try? JSONDecoder().decode([String].self, from: data),
+              !ids.isEmpty
+        else {
+            return nil
+        }
+        return ids
+    }
+}

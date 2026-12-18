@@ -35,6 +35,7 @@ enum GameScanner {
         let status: BuildStatus
         let lastBuildDuration: TimeInterval?
         let log: String
+        var buildInfo: [BuildArtifactInfo] = []
     }
 
     struct FolderSnapshot: Sendable {
@@ -287,6 +288,7 @@ enum GameScanner {
                 )
 
                 let existing = previousByID[gameID]
+                let mergedBuildInfo = Self.mergingCachedSizes(into: buildInfo, from: existing?.buildInfo ?? [])
                 let isChecked = useSavedChecked ? savedChecked.contains(gameID) : (existing?.isSelected ?? false)
 
                 return GameEntry(
@@ -300,7 +302,7 @@ enum GameScanner {
                     hasSwitch2Source: hasSwitch2,
                     isSelected: isChecked,
                     status: existing?.status ?? .idle,
-                    buildInfo: buildInfo,
+                    buildInfo: mergedBuildInfo,
                     builtAppURLs: matchedApps,
                     workFolders: workFolders,
                     availableUpdateVersion: availableUpdate,
@@ -344,6 +346,7 @@ enum GameScanner {
             )
 
             let existing = previousByID[folderName]
+            let mergedBuildInfo = Self.mergingCachedSizes(into: buildInfo, from: existing?.buildInfo ?? [])
             let isChecked = useSavedChecked ? savedChecked.contains(folderName) : (existing?.isSelected ?? false)
 
             return [GameEntry(
@@ -357,7 +360,7 @@ enum GameScanner {
                 hasSwitch2Source: hasSwitch2,
                 isSelected: isChecked,
                 status: existing?.status ?? .idle,
-                buildInfo: buildInfo,
+                buildInfo: mergedBuildInfo,
                 builtAppURLs: matchedApps,
                 workFolders: workFolders,
                 availableUpdateVersion: availableUpdate,
@@ -948,6 +951,36 @@ enum GameScanner {
             grouped[tid, default: []].append(appURL)
         }
         return grouped
+    }
+
+    /// Preserves cached `sizeBytes` from `cached` artifacts when app name, version, and build date still match.
+    static func mergingCachedSizes(
+        into scanned: [BuildArtifactInfo],
+        from cached: [BuildArtifactInfo]
+    ) -> [BuildArtifactInfo] {
+        guard !cached.isEmpty else { return scanned }
+        return scanned.map { item in
+            guard item.sizeBytes == nil,
+                  let match = cached.first(where: {
+                      $0.sizeBytes != nil
+                          && $0.appName == item.appName
+                          && $0.version == item.version
+                          && abs($0.buildDate.timeIntervalSince(item.buildDate)) < 1.0
+                  })
+            else {
+                return item
+            }
+            return BuildArtifactInfo(
+                appName: item.appName,
+                version: item.version,
+                buildDate: item.buildDate,
+                commit: item.commit,
+                chain: item.chain,
+                sizeBytes: match.sizeBytes,
+                bundleIdentifier: item.bundleIdentifier,
+                minimumSystemVersion: item.minimumSystemVersion
+            )
+        }
     }
 
     static func directorySize(at url: URL) -> Int64? {

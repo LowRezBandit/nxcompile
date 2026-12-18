@@ -205,10 +205,13 @@ struct BuildManagerQueueTests {
         #expect(manager.queueItems[1].status == .queued)
     }
 
-    @Test("resumable queue filters missing games and supports resume and discard")
+    @Test("interrupted queue restores building item as stopped, supports restart and cancel all")
     @MainActor
     func resumableQueueLifecycle() {
-        defer { UserDefaults.standard.removeObject(forKey: "pendingQueueGameIDs") }
+        defer {
+            UserDefaults.standard.removeObject(forKey: "pendingQueueGameIDs")
+            UserDefaults.standard.removeObject(forKey: "pendingBuildingGameID")
+        }
 
         let manager = makeTestManager()
         manager.enqueueGames(ids: ["g1", "g2"], clearCheckboxes: false, startIfIdle: false)
@@ -220,18 +223,75 @@ struct BuildManagerQueueTests {
         manager.cancelQueueItem(id: "g2")
         #expect(UserDefaults.standard.stringArray(forKey: "pendingQueueGameIDs") == nil)
 
-        manager.restoreResumableQueue(from: ["g3", "missing-id", "g1"])
-        #expect(manager.resumableQueueGameIDs == ["g3", "g1"])
-
-        let resumed = manager.resumeInterruptedQueue(startIfIdle: false)
-        #expect(resumed == ["g3", "g1"])
-        #expect(manager.resumableQueueGameIDs.isEmpty)
+        manager.queueItems.removeAll()
+        manager.restoreResumableQueue(from: ["g3", "missing-id", "g1"], buildingID: "g3")
+        #expect(manager.hasInterruptedQueue)
         #expect(manager.queueItems.map(\.id) == ["g3", "g1"])
+        #expect(manager.queueItems[0].status == .stopped)
+        #expect(manager.queueItems[1].status == .queued)
+        #expect(manager.hasCancellableQueueItems)
 
-        manager.restoreResumableQueue(from: ["g2"])
-        #expect(manager.resumableQueueGameIDs == ["g2"])
-        manager.discardInterruptedQueue()
-        #expect(manager.resumableQueueGameIDs.isEmpty)
+        let restarted = manager.restartInterruptedQueue(startIfIdle: false)
+        #expect(restarted == ["g3"])
+        #expect(!manager.hasInterruptedQueue)
+        #expect(manager.queueItems.map(\.status) == [.queued, .queued])
+
+        manager.queueItems.removeAll()
+        manager.restoreResumableQueue(from: ["g2", "g1"], buildingID: "g2")
+        #expect(manager.hasInterruptedQueue)
+        manager.cancelAllBuilds()
+        #expect(!manager.hasInterruptedQueue)
+        #expect(manager.queueItems.map(\.status) == [.cancelled, .cancelled])
+    }
+
+    @Test("sidebar drag payload round-trips and inserts games before target row")
+    @MainActor
+    func sidebarDragDropInsertion() {
+        let encoded = SidebarDragPayload.encode(gameIDs: ["g2", "g3"])
+        #expect(SidebarDragPayload.decode(encoded) == ["g2", "g3"])
+        #expect(SidebarDragPayload.decode("g1") == nil)
+
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1"], clearCheckboxes: false, startIfIdle: false)
+        let added = manager.enqueueGames(
+            ids: ["g2", "g3"],
+            clearCheckboxes: false,
+            startIfIdle: false,
+            insertBeforeTargetID: "g1"
+        )
+        #expect(added == ["g2", "g3"])
+        #expect(manager.queueItems.map(\.id) == ["g2", "g3", "g1"])
+    }
+
+    @Test("mergingCachedSizes preserves cached bundle size when version and buildDate match")
+    func mergingCachedSizesMatchesArtifacts() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let scanned = [
+            BuildArtifactInfo(
+                appName: "Game",
+                version: "1.0.0",
+                buildDate: now,
+                commit: "abc",
+                chain: nil,
+                sizeBytes: nil,
+                bundleIdentifier: nil,
+                minimumSystemVersion: nil
+            ),
+        ]
+        let cached = [
+            BuildArtifactInfo(
+                appName: "Game",
+                version: "1.0.0",
+                buildDate: now,
+                commit: "abc",
+                chain: nil,
+                sizeBytes: 1_234_567,
+                bundleIdentifier: nil,
+                minimumSystemVersion: nil
+            ),
+        ]
+        let merged = GameScanner.mergingCachedSizes(into: scanned, from: cached)
+        #expect(merged.first?.sizeBytes == 1_234_567)
     }
 
     @Test("clearFinishedQueueItems preserves active and queued items")
@@ -245,6 +305,49 @@ struct BuildManagerQueueTests {
 
         manager.clearFinishedQueueItems()
         #expect(manager.queueItems.map(\.id) == ["g2", "g3"])
+    }
+
+    @Test("bulk queue actions support move to top, remove selected, retry selected, and clear queue")
+    @MainActor
+    func bulkQueueActions() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2", "g3"], clearCheckboxes: false, startIfIdle: false)
+        manager.queueItems[0].status = .building
+        manager.isBuilding = true
+
+        manager.moveQueuedItemToTop(id: "g3")
+        #expect(manager.queueItems.map(\.id) == ["g1", "g3", "g2"])
+
+        manager.removeQueueItems(ids: ["g1", "g2"])
+        #expect(manager.queueItems.map(\.id) == ["g1", "g3"])
+        #expect(manager.games.first(where: { $0.id == "g2" })?.status == .idle)
+
+        manager.isBuilding = false
+        manager.queueItems[0].status = .failed(1)
+        manager.games[0].status = .failed(1)
+        manager.queueItems[1].status = .stopped
+        manager.retryQueueItems(ids: ["g3"], startIfIdle: false)
+        #expect(manager.queueItems[0].status == .failed(1))
+        #expect(manager.queueItems[1].status == .queued)
+
+        manager.clearAllQueueItems()
+        #expect(manager.queueItems.isEmpty)
+        #expect(manager.games.first(where: { $0.id == "g3" })?.status == .idle)
+    }
+
+    @Test("buildSingle places target game at the top of staged queue")
+    @MainActor
+    func buildSinglePrioritizesOverStaged() {
+        let manager = makeTestManager()
+        manager.enqueueGames(ids: ["g1", "g2"], clearCheckboxes: false, startIfIdle: false)
+        manager.buildSingle("g3", startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == ["g3", "g1", "g2"])
+
+        manager.buildSingle("g2", startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == ["g2", "g3", "g1"])
+
+        manager.enqueueAndPrioritize(ids: ["g1", "g3"], clearCheckboxes: false, startIfIdle: false)
+        #expect(manager.queueItems.map(\.id) == ["g1", "g3", "g2"])
     }
 
     @Test("inspectQueueItemLog updates log target without changing selectedGameID")

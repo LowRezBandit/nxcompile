@@ -257,11 +257,8 @@ struct GameReadmeSheet: View {
 
             if let titleID {
                 Text("Title ID: \(titleID)")
+                    .capsuleBadge(tint: .secondary, size: .regular)
                     .font(.caption.weight(.medium).monospaced())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, DesignSpacing.sm)
-                    .padding(.vertical, 3)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
             }
         }
     }

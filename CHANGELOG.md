@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-18
+
+### Added
+
+- **Drag & Drop from Game List to Build Queue:** Drag single or multiple highlighted games directly from the game list into an empty, staged, or active Build Queue, with cursor-anchored stacked previews and positional insertion indicators.
+- **Build Queue Multi-Select & Keyboard Actions:** Select multiple queue items with `Cmd + click` or `Shift + click`, navigate with `Up`/`Down` arrows, remove selected items with `Delete`, use bulk **Retry Selected** / **Remove Selected** context menu actions, or **Move to Top** on queued rows.
+- **Detailed Failure Troubleshooting Steps:** Build failure banners now include a collapsible **Troubleshooting steps** list with actionable recovery guidance and a quick **Reveal Source Folder** button for file-access errors.
+
+### Changed
+
+- **Inline Interrupted Queue Restoration:** Removed the interrupted-queue notification banner; interrupted builds now restore directly into the queue as **Stopped** (with their inline **Retry** button) alongside remaining queued items and a **Restart Queue** header action.
+- **Streamlined Build Queue & Context Menus:** Consolidated idle queue header controls to **Start Queue** / **Retry All** and **Clear**, renamed ambiguous **Stage** / **Add** context menu actions to **Build Selected** and **Add Selected to Queue**, and hid **Check** / **Uncheck Selected** when not applicable.
+- **Instant Session Log on Queue Start:** Clicking **Start Queue** or **Restart Queue** immediately switches the Build Log to the **Session Log** so live output is visible regardless of sidebar selection.
+- **Eager Cached Game Sizes & Smooth Scrolling:** Preserved cached `.app` sizes across scans, populated missing bundle sizes in the background, and added a zero-I/O in-memory thumbnail fast path to eliminate scroll stutter.
+
+### Fixed
+
+- **Game List Drag Freeze & Selection:** Replaced `List(selection:)` with a `LazyVStack` and AppKit `NSDraggingSource` overlay to eliminate `NSTableView` `mouseDown` hangs, unclickable row gaps, and cursor-offset drag previews.
+- **Clean Child Process Termination on Quit:** Terminates the active build process tree synchronously on **Cmd + Q** so orphaned `python3` / `nx_extract` processes do not hold file locks across restarts.
+- **Build Selected, Build Single & Active-Queue Drop Ordering:** Choosing **Build Selected** or **Build `<Game>`** with staged items prioritizes those items at the top of the queue, and dropping at the top of an active queue inserts immediately after the building item.
+- **Pill Layout Stability & Error Misdiagnosis:** Normalized sidebar capsule pill padding to prevent row height shifts, and fixed Python tracebacks containing `build_ipa_from_nsp.py` from being misdiagnosed as missing NXNative scripts.
+
 ## [1.5.0] - 2026-12-17
 
 ### Added

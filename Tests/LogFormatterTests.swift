@@ -118,6 +118,21 @@ struct LogFormatterTests {
         #expect(diag.detailLine == "✗ [3] shader split (2s)")
     }
 
+    @Test("BuildFailureDiagnoser diagnoses file access errors without misattributing Python tracebacks")
+    func diagnoseFileAccessOverTraceback() {
+        let log = """
+        Traceback (most recent call last):
+          File "/Volumes/Development/Projects/nxnative/scripts/build_ipa_from_nsp.py", line 540, in is_package
+            with open(path, 'rb') as f: h = f.read(0x104)
+        OSError: [Errno 9] Bad file descriptor
+        """
+        let diag = BuildFailureDiagnoser.diagnose(log: log, exitCode: 1)
+        #expect(diag.title == "Source File Access Failed")
+        #expect(diag.action == .jumpToError)
+        #expect(diag.detailLine == "OSError: [Errno 9] Bad file descriptor")
+        #expect(diag.steps.count >= 3)
+    }
+
     @Test("BuildFailureDiagnoser falls back to last error line for unknown failures")
     func diagnoseFallbackErrorLine() {
         let diag = BuildFailureDiagnoser.diagnose(

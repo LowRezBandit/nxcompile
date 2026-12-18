@@ -27,9 +27,9 @@ A fast, native macOS frontend for **[nxnative](https://github.com/seedds/nxnativ
 
 ---
 
-## Drop in your dumps. Watch your library organize itself.
+## Drop in your games. Watch your library organize itself.
 
-Point nxCompile at your Switch 1 or Switch 2 `.nsp`, `.xci`, `.nsz`, or `.nup` files. Multi-game dumps split into individual titles automatically, base games group cleanly with their updates and DLC, and cover art transforms into Retina-ready macOS app icons.
+Point nxCompile at your Switch 1 or Switch 2 `.nsp`, `.xci`, `.nsz`, or `.nup` game files. Multi-game dumps split into individual titles automatically, base games group cleanly with their updates and DLC, and cover art transforms into Retina-ready macOS app icons.
 
 - **Instant Warm Startup:** Cached library snapshots load your entire collection immediately—even when a network drive is offline.
 - **Smart Rebuild Alerts:** nxCompile flags when a newer update, newly added DLC, or an updated `nxnative` toolchain is ready.
@@ -50,8 +50,8 @@ Point nxCompile at your Switch 1 or Switch 2 `.nsp`, `.xci`, `.nsz`, or `.nup` f
 
 ## Queue one game. Or your entire library.
 
-- **Batch Queue:** Build a single title or queue dozens at once with per-game stages, elapsed time, live ETAs, cancel, retry, and interrupted-queue resume.
-- **Live Stage Logs:** Switch between **Game Log** and **Session Log**, filter to warnings or errors, and jump straight to the line that needs attention.
+- **Batch Queue:** Build a single title or drag and drop dozens at once with per-game stages, elapsed time, live ETAs, multi-select cleanup, retry, and interrupted-queue restart.
+- **Live Stage Logs:** Switch between **Game Log** and **Session Log**, filter to warnings or errors, jump straight to the line that needs attention, and expand guided troubleshooting steps on failures.
 - **Update & DLC Tracking:** Automatically detects new updates, newly added DLCs, or newer `nxnative` toolchains so you always know what to rebuild.
 
 <p align="center">
