@@ -10,8 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Drag & Drop from Game List to Build Queue:** Drag single or multiple highlighted games directly from the game list into an empty, staged, or active Build Queue, with cursor-anchored stacked previews and positional insertion indicators.
-- **Build Queue Multi-Select & Keyboard Actions:** Select multiple queue items with `Cmd + click` or `Shift + click`, navigate with `Up`/`Down` arrows, remove selected items with `Delete`, use bulk **Retry Selected** / **Remove Selected** context menu actions, or **Move to Top** on queued rows.
+- **Drag & Drop from Game List to Build Queue:** Drag single or multiple highlighted games directly from the game list into the Build Queue.
+- **Build Queue Multi-Select & Keyboard Actions:** Select multiple queued games with `Cmd + click` or `Shift + click`, navigate with `Up`/`Down` arrows, remove selected games with `Delete`, use bulk **Retry Selected** / **Remove Selected** context menu actions, or **Move to Top** on queued rows.
 - **Detailed Failure Troubleshooting Steps:** Build failure banners now include a collapsible **Troubleshooting steps** list with actionable recovery guidance and a quick **Reveal Source Folder** button for file-access errors.
 
 ### Changed

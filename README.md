@@ -6,7 +6,7 @@
 
 ### Your Switch library. Native on Mac.
 
-A fast, native macOS frontend for **[nxnative](https://github.com/seedds/nxnative)**—turning your Switch dumps, updates, and DLC into native Apple Silicon apps, ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
+A fast, native macOS frontend for **[nxnative](https://github.com/seedds/nxnative)**—turning your Switch games, updates, and DLC into native Apple Silicon games, ready for **[nxLaunch](https://github.com/LowRezBandit/nxlaunch)**.
 
 [![Platform](https://img.shields.io/badge/macOS-14%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
@@ -23,23 +23,23 @@ A fast, native macOS frontend for **[nxnative](https://github.com/seedds/nxnativ
 
 ## No terminal required. Just your games.
 
-**[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that entire pipeline in a clean, native macOS app—so you can scan a whole library, track updates and DLC, and queue batch builds with a single click.
+**[nxnative](https://github.com/seedds/nxnative)** compiles Switch games to run natively on Apple Silicon. **nxCompile** wraps that entire process in a clean, native macOS app—so you can scan a whole library, track updates and DLC, and queue batch builds with a single click.
 
 ---
 
 ## Drop in your games. Watch your library organize itself.
 
-Point nxCompile at your Switch 1 or Switch 2 `.nsp`, `.xci`, `.nsz`, or `.nup` game files. Multi-game dumps split into individual titles automatically, base games group cleanly with their updates and DLC, and cover art transforms into Retina-ready macOS app icons.
+Point nxCompile at your Switch 1 or Switch 2 `.nsp`, `.xci`, `.nsz`, or `.nup` game files. Multi-game dumps split into individual titles automatically, base games group cleanly with their updates and DLC, and cover art transforms into Retina-display macOS app icons.
 
-- **Instant Warm Startup:** Cached library snapshots load your entire collection immediately—even when a network drive is offline.
-- **Smart Rebuild Alerts:** nxCompile flags when a newer update, newly added DLC, or an updated `nxnative` toolchain is ready.
+- **Instant Startup:** Cached library snapshots load your entire collection immediately—even when a network drive is offline.
+- **Smart Rebuild Alerts:** nxCompile flags when a newer update, newly added DLC, or an updated `nxnative` toolchain update is ready.
 
 ---
 
 ## Local SSDs. Network drives. Your rules.
 
-- **Direct & Custom Output:** Save built games directly to `/Applications` or any custom folder—with optional flat layout and Retina-ready macOS app icons.
-- **Fast Scratch Builds for NAS Shares:** Keep source dumps on SMB network storage while pointing intermediate builds to a fast local SSD, with automatic drive reconnect on launch.
+- **Direct & Custom Output:** Save built games directly to `/Applications` or any custom folder—with optional flat layout and Retina-display macOS app icons.
+- **Fast Scratch Builds for NAS Shares:** Keep source files on SMB network storage while pointing intermediate builds to a fast local SSD, with automatic drive reconnect on launch.
 - **Smart Cleanup:** Choose to keep all intermediate files, keep only shader caches, or clean up automatically after every successful build.
 
 <p align="center">
@@ -76,7 +76,7 @@ When a title calls for custom tweaks, everything lives right inside nxCompile:
 
 ## One-click health check.
 
-Verify `nxnative`, Xcode, Metal, Python, and `prod.keys` in **Settings → Health Check** with clear diagnostics and one-click repairs—plus live sidebar storage tracking for your source, output, and build volumes.
+Verify all of the `nxnative` dependencies in **Settings → Health Check** with clear diagnostics and one-click repairs—plus live sidebar storage tracking for your source, output, and build volumes.
 
 <p align="center">
   <img src="docs/screenshots/showcase-health-check.jpg" alt="Environment Health Check" width="100%" />
